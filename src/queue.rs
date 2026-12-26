@@ -1,0 +1,118 @@
+use crate::model::{BuildOrigin, QueuedItem};
+use rusqlite::{Connection, OpenFlags};
+use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+#[derive(Debug, Clone)]
+pub struct BulkQueueState {
+    pub active_task: Option<String>,
+    pub queued: Vec<QueuedItem>,
+}
+
+/// Reads a project's `Intermediate/BuildQueue/bulk.sqlite` in strictly read-only mode
+/// so UEMon never blocks or mutates `Bulk.py` or active builds.
+pub fn read_bulk_queue(project_root: &Path) -> Option<BulkQueueState> {
+    let db_path = project_root
+        .join("Intermediate")
+        .join("BuildQueue")
+        .join("bulk.sqlite");
+    if !db_path.exists() {
+        return None;
+    }
+
+    let conn = Connection::open_with_flags(
+        &db_path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .ok()?;
+
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0);
+
+    let active_owner: Option<String> = conn
+        .query_row("SELECT owner FROM build LIMIT 1", [], |row| row.get(0))
+        .ok();
+
+    let mut stmt = conn
+        .prepare("SELECT id, task, state, stamp FROM sessions ORDER BY stamp ASC")
+        .ok()?;
+
+    let rows = stmt
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, f64>(3)?,
+            ))
+        })
+        .ok()?;
+
+    let worktree = project_root
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "Projeto".to_string());
+
+    let mut active_task: Option<String> = None;
+    let mut queued = Vec::new();
+
+    for row in rows.flatten() {
+        let (id, task, state, stamp) = row;
+        // Ignore stale edit entries older than 1 hour (matches Bulk.py TTL)
+        if state == "edit" && now - stamp > 3600.0 {
+            continue;
+        }
+        let clean_task = if task.trim().is_empty() {
+            id.clone()
+        } else {
+            task.trim().to_string()
+        };
+
+        let origin = infer_origin_from_session_id(&id);
+
+        if let Some(ref owner) = active_owner {
+            if owner.contains(&id) || (state == "ready" && active_task.is_none()) {
+                active_task = Some(clean_task.clone());
+            }
+        }
+
+        if matches!(state.as_str(), "ready" | "edit" | "fix") {
+            let reason = match state.as_str() {
+                "ready" => "Pronto · Fila Bulk",
+                "edit" => "A editar · Bulk",
+                "fix" => "A corrigir · Bulk",
+                _ => "Fila Bulk",
+            };
+            queued.push(QueuedItem {
+                origin,
+                session_name: clean_task,
+                target: format!("{} · Bulk ({})", worktree, state),
+                worktree: worktree.clone(),
+                reason: reason.to_string(),
+            });
+        }
+    }
+
+    Some(BulkQueueState {
+        active_task,
+        queued,
+    })
+}
+
+fn infer_origin_from_session_id(id: &str) -> BuildOrigin {
+    let lower = id.to_ascii_lowercase();
+    if lower.contains("antigravity") || lower.contains("agy") {
+        BuildOrigin::Antigravity
+    } else if lower.contains("claude") {
+        BuildOrigin::Claude
+    } else if lower.starts_with("ps:") {
+        BuildOrigin::Terminal
+    } else if id.len() >= 20 && id.contains('-') {
+        // Codex thread IDs are UUID-shaped
+        BuildOrigin::Codex
+    } else {
+        BuildOrigin::Unknown
+    }
+}

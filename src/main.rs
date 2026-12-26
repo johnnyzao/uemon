@@ -1,0 +1,539 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod config;
+mod log_parser;
+mod model;
+mod monitor;
+mod queue;
+mod tray;
+
+use chrono::Local;
+use config::{
+    is_autostart_enabled, kill_build_process, load_config, open_log_file, save_config,
+    set_autostart, AppConfig,
+};
+use model::{
+    ActiveBuild, BuildError, BuildOrigin, BuildPhase, HistoryEntry, MonitorSnapshot, QueuedItem,
+};
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tao::dpi::LogicalSize;
+use tao::event::{Event, StartCause, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoopBuilder};
+use tao::window::{Icon as WindowIcon, WindowBuilder};
+use tray::{TrayAction, TrayController, TrayStatus};
+use wry::WebViewBuilder;
+
+const UI_HTML: &str = include_str!("../assets/ui.html");
+
+#[derive(Debug)]
+enum UserEvent {
+    Ipc(String),
+}
+
+#[derive(Debug, Deserialize)]
+struct IpcMessage {
+    cmd: String,
+    #[serde(default)]
+    pid: u32,
+    #[serde(default)]
+    is_shaders: bool,
+}
+
+#[derive(Serialize)]
+struct UiPayload {
+    active: Option<UiActiveBuild>,
+    queue: Vec<UiQueuedItem>,
+    errors: Vec<BuildError>,
+    history: Vec<UiHistoryEntry>,
+    app_ram_mb: f32,
+    watching_summary: String,
+    pill_mode: bool,
+    always_on_top: bool,
+    demo_mode: bool,
+    auto_pill: bool,
+    autostart: bool,
+}
+
+#[derive(Serialize)]
+struct UiActiveBuild {
+    pid: u32,
+    origin: BuildOrigin,
+    session_name: String,
+    worktree: String,
+    target: String,
+    phase: BuildPhase,
+    phase_label: &'static str,
+    stage_index: usize,
+    stages: [&'static str; 4],
+    step: u32,
+    total: u32,
+    elapsed_secs: u64,
+    worker_count: u32,
+    worker_label: String,
+    current_file: String,
+}
+
+#[derive(Serialize)]
+struct UiQueuedItem {
+    origin: BuildOrigin,
+    session_name: String,
+    target: String,
+    worktree: String,
+    reason: String,
+}
+
+#[derive(Serialize)]
+struct UiHistoryEntry {
+    succeeded: bool,
+    origin: BuildOrigin,
+    session_name: String,
+    target: String,
+    duration_secs: u64,
+    summary: String,
+    time_label: String,
+}
+
+fn main() {
+    let mut demo_mode = std::env::args().any(|a| a == "--demo");
+    let start_minimized = std::env::args().any(|a| a == "--minimized");
+    let mut cfg: AppConfig = load_config();
+    let mut autostart = is_autostart_enabled();
+    let shared = Arc::new(Mutex::new(MonitorSnapshot::default()));
+
+    monitor::spawn_monitor(cfg.clone(), Arc::clone(&shared));
+
+    let (icon_rgba, icon_w, icon_h) = load_app_icon();
+    let window_icon = WindowIcon::from_rgba(icon_rgba.clone(), icon_w, icon_h).ok();
+
+    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    let proxy = event_loop.create_proxy();
+
+    let window = WindowBuilder::new()
+        .with_title("UEMon")
+        .with_inner_size(LogicalSize::new(420.0, 620.0))
+        .with_min_inner_size(LogicalSize::new(56.0, 56.0))
+        .with_decorations(false)
+        .with_always_on_top(cfg.always_on_top)
+        .with_visible(!start_minimized)
+        .with_window_icon(window_icon)
+        .build(&event_loop)
+        .expect("Failed to create UEMon window");
+
+    let webview = WebViewBuilder::new()
+        .with_html(UI_HTML)
+        .with_ipc_handler(move |req| {
+            let _ = proxy.send_event(UserEvent::Ipc(req.body().to_string()));
+        })
+        .build(&window)
+        .expect("Failed to create WebView2 instance");
+
+    let mut tray = TrayController::new(&icon_rgba, icon_w, icon_h, cfg.auto_pill, autostart);
+
+    let started_at = Instant::now();
+    let mut visible = !start_minimized;
+    let mut pill_mode = false;
+    let mut always_on_top = cfg.always_on_top;
+    let mut was_real_active = false;
+    let mut auto_hide_at: Option<Instant> = None;
+    let mut done_badge_until: Option<Instant> = None;
+    let mut last_tooltip = String::new();
+    let mut last_push = Instant::now() - Duration::from_secs(10);
+
+    let log_path = cfg
+        .ubt_log_paths
+        .first()
+        .cloned()
+        .unwrap_or_else(|| PathBuf::from(r"UnrealBuildTool\Log.txt"));
+
+    event_loop.run(move |event, _, control_flow| {
+        *control_flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(250));
+
+        match event {
+            Event::NewEvents(StartCause::Init) => {}
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                ..
+            } => {
+                if tray.is_some() {
+                    visible = false;
+                    auto_hide_at = None;
+                    window.set_visible(false);
+                } else {
+                    *control_flow = ControlFlow::Exit;
+                }
+            }
+            Event::UserEvent(UserEvent::Ipc(raw)) => {
+                if let Ok(msg) = serde_json::from_str::<IpcMessage>(&raw) {
+                    match msg.cmd.as_str() {
+                        "drag_window" => {
+                            let _ = window.drag_window();
+                        }
+                        "minimize_window" => {
+                            window.set_minimized(true);
+                        }
+                        "hide_to_tray" => {
+                            if tray.is_some() {
+                                visible = false;
+                                auto_hide_at = None;
+                                window.set_visible(false);
+                            } else {
+                                *control_flow = ControlFlow::Exit;
+                            }
+                        }
+                        "toggle_pin" => {
+                            always_on_top = !always_on_top;
+                            cfg.always_on_top = always_on_top;
+                            save_config(&cfg);
+                            window.set_always_on_top(always_on_top);
+                            last_push = Instant::now() - Duration::from_secs(10);
+                        }
+                        "toggle_demo" => {
+                            demo_mode = !demo_mode;
+                            last_push = Instant::now() - Duration::from_secs(10);
+                        }
+                        "toggle_pill" => {
+                            auto_hide_at = None;
+                            pill_mode = !pill_mode;
+                            let size = if pill_mode {
+                                LogicalSize::new(62.0, 62.0)
+                            } else {
+                                LogicalSize::new(420.0, 620.0)
+                            };
+                            window.set_inner_size(size);
+                            last_push = Instant::now() - Duration::from_secs(10);
+                        }
+                        "toggle_auto_pill" => {
+                            cfg.auto_pill = !cfg.auto_pill;
+                            save_config(&cfg);
+                            if let Some(ref t) = tray {
+                                t.sync_checks(cfg.auto_pill, autostart);
+                            }
+                            last_push = Instant::now() - Duration::from_secs(10);
+                        }
+                        "toggle_autostart" => {
+                            let target = !autostart;
+                            if set_autostart(target) {
+                                autostart = target;
+                            }
+                            if let Some(ref t) = tray {
+                                t.sync_checks(cfg.auto_pill, autostart);
+                            }
+                            last_push = Instant::now() - Duration::from_secs(10);
+                        }
+                        "open_log" => {
+                            let target_log = shared
+                                .lock()
+                                .ok()
+                                .and_then(|g| g.active_log_path.clone())
+                                .map(PathBuf::from)
+                                .unwrap_or_else(|| log_path.clone());
+                            open_log_file(&target_log);
+                        }
+                        "kill_build" => {
+                            if !demo_mode {
+                                kill_build_process(msg.pid, msg.is_shaders);
+                            }
+                        }
+                        "ready" => {
+                            last_push = Instant::now() - Duration::from_secs(10);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Event::MainEventsCleared => {
+                // Poll System Tray actions
+                if let Some(ref t) = tray {
+                    if let Some(action) = t.poll_action() {
+                        match action {
+                            TrayAction::ToggleWindow => {
+                                auto_hide_at = None;
+                                visible = !visible;
+                                window.set_visible(visible);
+                                if visible {
+                                    window.set_focus();
+                                }
+                            }
+                            TrayAction::TogglePill => {
+                                auto_hide_at = None;
+                                if !visible {
+                                    visible = true;
+                                    window.set_visible(true);
+                                }
+                                pill_mode = !pill_mode;
+                                let size = if pill_mode {
+                                    LogicalSize::new(370.0, 52.0)
+                                } else {
+                                    LogicalSize::new(420.0, 620.0)
+                                };
+                                window.set_inner_size(size);
+                                last_push = Instant::now() - Duration::from_secs(10);
+                            }
+                            TrayAction::ToggleAutoPill => {
+                                cfg.auto_pill = !cfg.auto_pill;
+                                save_config(&cfg);
+                                t.sync_checks(cfg.auto_pill, autostart);
+                                last_push = Instant::now() - Duration::from_secs(10);
+                            }
+                            TrayAction::ToggleAutostart => {
+                                let target = !autostart;
+                                if set_autostart(target) {
+                                    autostart = target;
+                                }
+                                t.sync_checks(cfg.auto_pill, autostart);
+                                last_push = Instant::now() - Duration::from_secs(10);
+                            }
+                            TrayAction::ToggleDemo => {
+                                demo_mode = !demo_mode;
+                                last_push = Instant::now() - Duration::from_secs(10);
+                            }
+                            TrayAction::Quit => {
+                                *control_flow = ControlFlow::Exit;
+                                return;
+                            }
+                        }
+                    }
+                }
+
+                // Push state to WebView2 every ~500ms (or immediately after IPC action)
+                if last_push.elapsed() >= Duration::from_millis(500) {
+                    last_push = Instant::now();
+                    let (snap, real_active) = build_snapshot(&shared, demo_mode, started_at);
+
+                    // Auto-Pill lifecycle
+                    if real_active && !was_real_active {
+                        auto_hide_at = None;
+                        done_badge_until = None;
+                        if cfg.auto_pill && !visible {
+                            visible = true;
+                            pill_mode = true;
+                            window.set_inner_size(LogicalSize::new(62.0, 62.0));
+                            window.set_visible(true);
+                        }
+                    } else if !real_active && was_real_active {
+                        done_badge_until = Some(Instant::now() + Duration::from_secs(15));
+                        if cfg.auto_pill && visible && pill_mode {
+                            let secs = if snap.errors.is_empty() { 6 } else { 10 };
+                            auto_hide_at = Some(Instant::now() + Duration::from_secs(secs));
+                        }
+                    }
+                    was_real_active = real_active;
+
+                    if let Some(deadline) = auto_hide_at {
+                        if Instant::now() >= deadline {
+                            auto_hide_at = None;
+                            if pill_mode && !real_active && !demo_mode {
+                                visible = false;
+                                window.set_visible(false);
+                            }
+                        }
+                    }
+
+                    // Dynamic Tray Icon + Tooltip
+                    if let Some(ref mut t) = tray {
+                        let status = if !snap.errors.is_empty() {
+                            TrayStatus::Error
+                        } else if let Some(ref a) = snap.active {
+                            match a.phase {
+                                BuildPhase::Shaders => TrayStatus::Shaders,
+                                BuildPhase::Error => TrayStatus::Error,
+                                BuildPhase::Succeeded => TrayStatus::Done,
+                                _ => TrayStatus::Cpp,
+                            }
+                        } else if done_badge_until
+                            .map(|d| Instant::now() < d)
+                            .unwrap_or(false)
+                        {
+                            TrayStatus::Done
+                        } else {
+                            TrayStatus::Idle
+                        };
+                        t.set_status(status);
+
+                        let tip = match &snap.active {
+                            Some(a) => format!(
+                                "UEMon — {} ({}%) · {}",
+                                a.origin.label(),
+                                a.progress_pct(),
+                                a.session_name
+                            ),
+                            None => "UEMon — Em repouso (0 builds ativos)".to_string(),
+                        };
+                        if tip != last_tooltip {
+                            t.set_tooltip(&tip);
+                            last_tooltip = tip;
+                        }
+                    }
+
+                    if visible {
+                        let payload = UiPayload {
+                            active: snap.active.map(|a| UiActiveBuild {
+                                pid: a.pid,
+                                origin: a.origin,
+                                session_name: a.session_name,
+                                worktree: a.worktree,
+                                target: a.target,
+                                phase: a.phase,
+                                phase_label: a.phase.label(),
+                                stage_index: a.phase.stage_index(),
+                                stages: a.stages,
+                                step: a.step,
+                                total: a.total,
+                                elapsed_secs: a.elapsed_secs,
+                                worker_count: a.worker_count,
+                                worker_label: a.worker_label,
+                                current_file: a.current_file,
+                            }),
+                            queue: snap
+                                .queue
+                                .into_iter()
+                                .map(|q| UiQueuedItem {
+                                    origin: q.origin,
+                                    session_name: q.session_name,
+                                    target: q.target,
+                                    worktree: q.worktree,
+                                    reason: q.reason,
+                                })
+                                .collect(),
+                            errors: snap.errors,
+                            history: snap
+                                .history
+                                .into_iter()
+                                .map(|h| UiHistoryEntry {
+                                    succeeded: h.succeeded,
+                                    origin: h.origin,
+                                    session_name: h.session_name,
+                                    target: h.target,
+                                    duration_secs: h.duration_secs,
+                                    summary: h.summary,
+                                    time_label: h.timestamp.format("%H:%M").to_string(),
+                                })
+                                .collect(),
+                            app_ram_mb: snap.app_ram_mb,
+                            watching_summary: snap.watching_summary,
+                            pill_mode,
+                            always_on_top,
+                            demo_mode,
+                            auto_pill: cfg.auto_pill,
+                            autostart,
+                        };
+
+                        if let Ok(json) = serde_json::to_string(&payload) {
+                            let script = format!("window.__UEMON_UPDATE__ && window.__UEMON_UPDATE__({});", json);
+                            let _ = webview.evaluate_script(&script);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    });
+}
+
+fn build_snapshot(
+    shared: &Arc<Mutex<MonitorSnapshot>>,
+    demo_mode: bool,
+    started_at: Instant,
+) -> (MonitorSnapshot, bool) {
+    let mut snap = shared.lock().map(|g| g.clone()).unwrap_or_default();
+    let real_active = snap.active.is_some();
+
+    if demo_mode && !real_active {
+        let secs = started_at.elapsed().as_secs();
+        let step = (24 + (secs % 18)) as u32;
+        let files = [
+            "Module.Shadyport.3_of_5.cpp",
+            "Source/Shadyport/UI/ShadyportHUD.cpp",
+            "Source/Shadyport/Vehicles/ShadyportCar.cpp",
+            "Source/Shadyport/Player/ShadyportCharacter.cpp",
+        ];
+        snap.active = Some(ActiveBuild {
+            pid: 14208,
+            origin: BuildOrigin::Codex,
+            session_name: "Fix HUD Crosshair & Aim FOV".to_string(),
+            worktree: "Shadyport".to_string(),
+            target: "ShadyportEditor · Win64 Development".to_string(),
+            phase: BuildPhase::CppCompile,
+            stages: ["UHT", "C++", "Link", "Fim"],
+            step,
+            total: 42,
+            elapsed_secs: 68 + secs,
+            worker_count: 12,
+            worker_label: "12× cl.exe".to_string(),
+            current_file: files[(secs as usize) % files.len()].to_string(),
+        });
+        snap.queue = vec![
+            QueuedItem {
+                origin: BuildOrigin::Antigravity,
+                session_name: "Rebuild Wheel Mesh LODs".to_string(),
+                target: "Shaders · 184 jobs".to_string(),
+                worktree: "Shadyport".to_string(),
+                reason: "Aguarda C++".to_string(),
+            },
+            QueuedItem {
+                origin: BuildOrigin::VisualStudio,
+                session_name: "Sessão Local (Live Coding)".to_string(),
+                target: "ShadyportEditor · HotReload".to_string(),
+                worktree: "Shadyport".to_string(),
+                reason: "Fila UBT".to_string(),
+            },
+        ];
+        snap.errors = vec![BuildError {
+            code: "C2039".to_string(),
+            file_line: "Source/Shadyport/UI/ShadyportHUD.cpp:142".to_string(),
+            message: "'UpdateCrosshair': is not a member of 'AShadyportHUD'".to_string(),
+            origin: BuildOrigin::Codex,
+            session_name: "Fix HUD Crosshair & Aim FOV".to_string(),
+        }];
+        if snap.history.is_empty() {
+            snap.history = vec![
+                HistoryEntry {
+                    timestamp: Local::now(),
+                    succeeded: true,
+                    origin: BuildOrigin::Codex,
+                    session_name: "Fix HUD Crosshair & Aim FOV".to_string(),
+                    target: "ShadyportEditor · Dev".to_string(),
+                    duration_secs: 98,
+                    summary: "42 ações OK".to_string(),
+                    error_count: 0,
+                },
+                HistoryEntry {
+                    timestamp: Local::now(),
+                    succeeded: false,
+                    origin: BuildOrigin::Antigravity,
+                    session_name: "Vehicle Drift Tuning".to_string(),
+                    target: "ShadyportEditor · Dev".to_string(),
+                    duration_secs: 52,
+                    summary: "1 erro (C2039)".to_string(),
+                    error_count: 1,
+                },
+            ];
+        }
+        snap.watching_summary = "Modo Demo ativo · clica Demo para voltar".to_string();
+    }
+
+    (snap, real_active)
+}
+
+fn load_app_icon() -> (Vec<u8>, u32, u32) {
+    const ICON_BYTES: &[u8] = include_bytes!("../assets/uemon_icon.png");
+    if let Ok(img) = image::load_from_memory(ICON_BYTES) {
+        let resized = img.resize_exact(64, 64, image::imageops::FilterType::Lanczos3);
+        let rgba = resized.to_rgba8();
+        return (rgba.into_raw(), 64, 64);
+    }
+
+    let size = 32u32;
+    let mut rgba = vec![0u8; (size * size * 4) as usize];
+    for y in 0..size {
+        for x in 0..size {
+            let idx = ((y * size + x) * 4) as usize;
+            let color = [17u8, 20, 27, 255];
+            rgba[idx..idx + 4].copy_from_slice(&color);
+        }
+    }
+    (rgba, size, size)
+}

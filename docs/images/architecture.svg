@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 280" width="1100" height="280" role="img" aria-label="Arquitetura do UEMon">
+  <rect x="1" y="1" width="1098" height="278" rx="16" fill="#0b0c10" stroke="#232734" stroke-width="1.5"/>
+
+  <!-- Column 1: Sources -->
+  <text x="36" y="36" fill="#8b8b98" font-family="Segoe UI, sans-serif" font-size="12" font-weight="700" letter-spacing="1">FONTES NO WINDOWS</text>
+
+  <rect x="36" y="52" width="276" height="58" rx="10" fill="#12141c" stroke="#262c3d" stroke-width="1.2"/>
+  <circle cx="56" cy="81" r="5" fill="#38bdf8"/>
+  <text x="72" y="76" fill="#f4f4f6" font-family="Segoe UI, sans-serif" font-size="13.5" font-weight="600">Win32 ToolHelp Snapshot</text>
+  <text x="72" y="95" fill="#8b8b98" font-family="Consolas, monospace" font-size="11.5">dotnet UBT · cl.exe · Shaders · PPID</text>
+
+  <rect x="36" y="122" width="276" height="58" rx="10" fill="#12141c" stroke="#262c3d" stroke-width="1.2"/>
+  <circle cx="56" cy="151" r="5" fill="#fbbf24"/>
+  <text x="72" y="146" fill="#f4f4f6" font-family="Segoe UI, sans-serif" font-size="13.5" font-weight="600">Tail Incremental de Logs</text>
+  <text x="72" y="165" fill="#8b8b98" font-family="Consolas, monospace" font-size="11.5">-Log=... · [x/y] · Cxxxx · LNKxxxx</text>
+
+  <rect x="36" y="192" width="276" height="58" rx="10" fill="#12141c" stroke="#262c3d" stroke-width="1.2"/>
+  <circle cx="56" cy="221" r="5" fill="#34d399"/>
+  <text x="72" y="216" fill="#f4f4f6" font-family="Segoe UI, sans-serif" font-size="13.5" font-weight="600">Fila Local (Read-Only)</text>
+  <text x="72" y="235" fill="#8b8b98" font-family="Consolas, monospace" font-size="11.5">Intermediate/BuildQueue/bulk.sqlite</text>
+
+  <!-- Arrows Left -> Center -->
+  <g stroke="#343b52" stroke-width="2" fill="none">
+    <path d="M312 81 L392 140"/>
+    <path d="M312 151 L392 151"/>
+    <path d="M312 221 L392 162"/>
+  </g>
+
+  <!-- Column 2: Core Rust Monitor -->
+  <text x="396" y="36" fill="#8b8b98" font-family="Segoe UI, sans-serif" font-size="12" font-weight="700" letter-spacing="1">MOTOR EM RUST</text>
+  <rect x="396" y="76" width="290" height="148" rx="14" fill="#131724" stroke="#3b82f6" stroke-width="1.6"/>
+  <text x="541" y="114" text-anchor="middle" fill="#f4f4f6" font-family="Segoe UI, sans-serif" font-size="17" font-weight="700">UEMon Core</text>
+  <text x="541" y="138" text-anchor="middle" fill="#9ca3b8" font-family="Consolas, monospace" font-size="12">monitor.rs · log_parser.rs</text>
+  <text x="541" y="158" text-anchor="middle" fill="#9ca3b8" font-family="Consolas, monospace" font-size="12">queue.rs · config.rs</text>
+  <rect x="434" y="176" width="214" height="28" rx="8" fill="#0b0d14" stroke="#262e42" stroke-width="1"/>
+  <text x="541" y="194" text-anchor="middle" fill="#38bdf8" font-family="Consolas, monospace" font-size="11.5">~3.9 MB .exe · 0.0% CPU idle</text>
+
+  <!-- Arrows Center -> Right -->
+  <g stroke="#343b52" stroke-width="2" fill="none">
+    <path d="M686 140 L768 81"/>
+    <path d="M686 151 L768 151"/>
+    <path d="M686 162 L768 221"/>
+  </g>
+
+  <!-- Column 3: Outputs -->
+  <text x="772" y="36" fill="#8b8b98" font-family="Segoe UI, sans-serif" font-size="12" font-weight="700" letter-spacing="1">SUPERFÍCIES NATIVAS</text>
+
+  <rect x="772" y="52" width="292" height="58" rx="10" fill="#12141c" stroke="#262c3d" stroke-width="1.2"/>
+  <circle cx="792" cy="81" r="5" fill="#3b82f6"/>
+  <text x="808" y="76" fill="#f4f4f6" font-family="Segoe UI, sans-serif" font-size="13.5" font-weight="600">Painel WebView2 (tao + wry)</text>
+  <text x="808" y="95" fill="#8b8b98" font-family="Consolas, monospace" font-size="11.5">Ativo · Fila · Erros · Histórico</text>
+
+  <rect x="772" y="122" width="292" height="58" rx="10" fill="#12141c" stroke="#262c3d" stroke-width="1.2"/>
+  <circle cx="792" cy="151" r="5" fill="#34d399"/>
+  <text x="808" y="146" fill="#f4f4f6" font-family="Segoe UI, sans-serif" font-size="13.5" font-weight="600">System Tray Dinâmico</text>
+  <text x="808" y="165" fill="#8b8b98" font-family="Consolas, monospace" font-size="11.5">Badge por estado + Startup Windows</text>
+
+  <rect x="772" y="192" width="292" height="58" rx="10" fill="#12141c" stroke="#262c3d" stroke-width="1.2"/>
+  <circle cx="792" cy="221" r="5" fill="#f87171"/>
+  <text x="808" y="216" fill="#f4f4f6" font-family="Segoe UI, sans-serif" font-size="13.5" font-weight="600">Toasts &amp; Histórico Local</text>
+  <text x="808" y="235" fill="#8b8b98" font-family="Consolas, monospace" font-size="11.5">WinRT Toast + history.json</text>
+</svg>
