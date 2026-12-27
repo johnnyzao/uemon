@@ -1,8 +1,8 @@
-use crate::config::{load_history, save_history, AppConfig};
+use crate::config::{kill_build_process, load_history, save_history, AppConfig};
 use crate::log_parser::LogTailer;
 use crate::model::{
     format_duration, ActiveBuild, BuildOrigin, BuildPhase, HistoryEntry, MonitorSnapshot,
-    QueuedItem,
+    QueuedItem, TrippedCircuit,
 };
 use crate::queue::read_bulk_queue;
 use chrono::Local;
@@ -13,7 +13,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
@@ -29,10 +29,23 @@ struct ProcInfo {
     name_lower: String,
 }
 
+pub struct MonitorControls {
+    pub clear_history: Arc<AtomicBool>,
+    pub fail_fast: Arc<AtomicBool>,
+    pub circuit_breaker: Arc<AtomicBool>,
+    pub reset_circuit: Arc<AtomicBool>,
+}
+
+struct CircuitEntry {
+    info: TrippedCircuit,
+    tripped_at: SystemTime,
+    error_file_path: Option<PathBuf>,
+}
+
 pub fn spawn_monitor(
     config: AppConfig,
     shared: Arc<Mutex<MonitorSnapshot>>,
-    clear_history_flag: Arc<AtomicBool>,
+    controls: MonitorControls,
 ) {
     thread::spawn(move || {
         let default_log = config
@@ -42,21 +55,45 @@ pub fn spawn_monitor(
             .unwrap_or_else(|| PathBuf::from(r"UnrealBuildTool\Log.txt"));
         let mut tailers: HashMap<u32, LogTailer> = HashMap::new();
         let mut start_times: HashMap<u32, Instant> = HashMap::new();
+        let mut first_error_at: HashMap<u32, Instant> = HashMap::new();
+        let mut killed_pids: HashSet<u32> = HashSet::new();
+        let mut circuit: Option<CircuitEntry> = None;
 
         let mut history = load_history();
         let mut cmd_cache: HashMap<u32, String> = HashMap::new();
         let mut last_active_map: HashMap<u32, ActiveBuild> = HashMap::new();
 
         loop {
-            if clear_history_flag.swap(false, Ordering::SeqCst) {
+            if controls.clear_history.swap(false, Ordering::SeqCst) {
                 history.clear();
             }
+            if controls.reset_circuit.swap(false, Ordering::SeqCst) {
+                circuit = None;
+            }
+
+            // Auto-reset circuit if the broken source file was saved after the failure
+            if let Some(ref c) = circuit {
+                if let Some(ref path) = c.error_file_path {
+                    if let Ok(meta) = std::fs::metadata(path) {
+                        if let Ok(modified) = meta.modified() {
+                            if modified > c.tripped_at {
+                                circuit = None;
+                            }
+                        }
+                    }
+                }
+            }
+
+            let fail_fast_on = controls.fail_fast.load(Ordering::Relaxed);
+            let circuit_on = controls.circuit_breaker.load(Ordering::Relaxed);
 
             let procs = snapshot_processes();
             let app_ram_mb = current_process_ram_mb();
 
             // Prune dead PIDs from caches
             cmd_cache.retain(|pid, _| procs.contains_key(pid));
+            killed_pids.retain(|pid| procs.contains_key(pid));
+            first_error_at.retain(|pid, _| procs.contains_key(pid));
 
             let mut ubt_pids: Vec<(u32, String)> = Vec::new();
             let mut uat_pids: Vec<(u32, String)> = Vec::new();
@@ -206,6 +243,45 @@ pub fn spawn_monitor(
                 tailer.poll(*origin, &session_name);
                 all_errors.extend(tailer.errors.clone());
 
+                // Circuit Breaker: if this worktree is already tripped and a brand-new build starts,
+                // stop it immediately so queued builds don't waste minutes hitting the same error!
+                if circuit_on && !killed_pids.contains(pid) {
+                    if let Some(ref mut c) = circuit {
+                        if c.info.worktree == worktree && started.elapsed().as_secs() <= 15 {
+                            killed_pids.insert(*pid);
+                            c.info.blocked_count += 1;
+                            kill_build_process(*pid, false, ubt_procs.len() <= 1);
+                            continue;
+                        }
+                    }
+                }
+
+                // Fail-Fast: if fatal compile errors already appeared in this build, wait 2s to
+                // collect sibling errors, then stop the doomed build and trip the circuit!
+                if fail_fast_on && !tailer.errors.is_empty() && !killed_pids.contains(pid) {
+                    let first_err = *first_error_at.entry(*pid).or_insert_with(Instant::now);
+                    if first_err.elapsed() >= Duration::from_secs(2) {
+                        killed_pids.insert(*pid);
+                        if let Some(e) = tailer.errors.first() {
+                            circuit = Some(CircuitEntry {
+                                info: TrippedCircuit {
+                                    worktree: worktree.clone(),
+                                    error_code: e.code.clone(),
+                                    file_line: e.file_line.clone(),
+                                    message: e.message.clone(),
+                                    blocked_count: 0,
+                                },
+                                tripped_at: SystemTime::now(),
+                                error_file_path: extract_file_from_file_line(&e.file_line),
+                            });
+                            if config.show_toasts {
+                                send_fail_fast_toast(&worktree, &e.code, &e.file_line);
+                            }
+                        }
+                        kill_build_process(*pid, false, ubt_procs.len() <= 1);
+                    }
+                }
+
                 let phase = if uht_running {
                     BuildPhase::Uht
                 } else if link_workers > 0 {
@@ -310,14 +386,40 @@ pub fn spawn_monitor(
 
             for finished_pid in finished_pids {
                 if let Some(prev) = last_active_map.remove(&finished_pid) {
-                    let (succeeded, err_count) = if let Some(mut t) = tailers.remove(&finished_pid) {
-                        t.poll(prev.origin, &prev.session_name);
-                        let ok = t.finished_ok.unwrap_or_else(|| t.errors.is_empty());
-                        (ok, t.errors.len())
-                    } else {
-                        (true, 0)
-                    };
+                    let (succeeded, err_count, first_err_opt) =
+                        if let Some(mut t) = tailers.remove(&finished_pid) {
+                            t.poll(prev.origin, &prev.session_name);
+                            let ok = t.finished_ok.unwrap_or_else(|| t.errors.is_empty());
+                            (ok, t.errors.len(), t.errors.first().cloned())
+                        } else {
+                            (true, 0, None)
+                        };
                     start_times.remove(&finished_pid);
+
+                    // Trip circuit breaker if build failed with errors; clear it if a build succeeded!
+                    if succeeded {
+                        if circuit
+                            .as_ref()
+                            .map(|c| c.info.worktree == prev.worktree)
+                            .unwrap_or(false)
+                        {
+                            circuit = None;
+                        }
+                    } else if let Some(e) = first_err_opt {
+                        if circuit_on && circuit.is_none() {
+                            circuit = Some(CircuitEntry {
+                                info: TrippedCircuit {
+                                    worktree: prev.worktree.clone(),
+                                    error_code: e.code.clone(),
+                                    file_line: e.file_line.clone(),
+                                    message: e.message.clone(),
+                                    blocked_count: 0,
+                                },
+                                tripped_at: SystemTime::now(),
+                                error_file_path: extract_file_from_file_line(&e.file_line),
+                            });
+                        }
+                    }
 
                     // Ignore tiny 1-second blips unless they had errors
                     if prev.elapsed_secs >= 2 || !succeeded {
@@ -383,6 +485,7 @@ pub fn spawn_monitor(
                 guard.editing = editing_items;
                 guard.errors = all_errors;
                 guard.history = history.clone();
+                guard.tripped_circuit = circuit.as_ref().map(|c| c.info.clone());
                 guard.app_ram_mb = app_ram_mb;
                 guard.watching_summary = watching_summary;
                 guard.active_log_path = active_log_path;
@@ -628,6 +731,25 @@ fn extract_worktree(cmd: &str) -> String {
         }
     }
     "Unreal".to_string()
+}
+
+fn extract_file_from_file_line(file_line: &str) -> Option<PathBuf> {
+    let idx = file_line.rfind(':')?;
+    let path_str = &file_line[..idx];
+    let p = PathBuf::from(path_str);
+    if p.exists() {
+        Some(p)
+    } else {
+        None
+    }
+}
+
+fn send_fail_fast_toast(worktree: &str, code: &str, file_line: &str) {
+    let title = format!("Fail-Fast · {} parado ({})", worktree, code);
+    let _ = winrt_notification::Toast::new(winrt_notification::Toast::POWERSHELL_APP_ID)
+        .title(&title)
+        .text1(file_line)
+        .show();
 }
 
 fn send_toast(build: &ActiveBuild, succeeded: bool, summary: &str) {

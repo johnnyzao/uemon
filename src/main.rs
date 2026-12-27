@@ -14,7 +14,10 @@ use config::{
 };
 use model::{
     ActiveBuild, BuildError, BuildOrigin, BuildPhase, HistoryEntry, MonitorSnapshot, QueuedItem,
+    TrippedCircuit,
 };
+use monitor::MonitorControls;
+use queue::remove_bulk_session;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -43,6 +46,10 @@ struct IpcMessage {
     is_shaders: bool,
     #[serde(default)]
     log_path: Option<String>,
+    #[serde(default)]
+    session_id: Option<String>,
+    #[serde(default)]
+    project_root: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -52,6 +59,7 @@ struct UiPayload {
     editing: Vec<UiQueuedItem>,
     errors: Vec<BuildError>,
     history: Vec<UiHistoryEntry>,
+    tripped_circuit: Option<TrippedCircuit>,
     app_ram_mb: f32,
     watching_summary: String,
     pill_mode: bool,
@@ -59,6 +67,8 @@ struct UiPayload {
     demo_mode: bool,
     auto_pill: bool,
     autostart: bool,
+    fail_fast: bool,
+    circuit_breaker: bool,
 }
 
 #[derive(Serialize)]
@@ -83,6 +93,8 @@ struct UiActiveBuild {
 
 #[derive(Serialize)]
 struct UiQueuedItem {
+    session_id: String,
+    project_root: String,
     origin: BuildOrigin,
     session_name: String,
     target: String,
@@ -108,11 +120,19 @@ fn main() {
     let mut autostart = is_autostart_enabled();
     let shared = Arc::new(Mutex::new(MonitorSnapshot::default()));
     let clear_history_flag = Arc::new(AtomicBool::new(false));
+    let fail_fast_flag = Arc::new(AtomicBool::new(cfg.fail_fast));
+    let circuit_breaker_flag = Arc::new(AtomicBool::new(cfg.circuit_breaker));
+    let reset_circuit_flag = Arc::new(AtomicBool::new(false));
 
     monitor::spawn_monitor(
         cfg.clone(),
         Arc::clone(&shared),
-        Arc::clone(&clear_history_flag),
+        MonitorControls {
+            clear_history: Arc::clone(&clear_history_flag),
+            fail_fast: Arc::clone(&fail_fast_flag),
+            circuit_breaker: Arc::clone(&circuit_breaker_flag),
+            reset_circuit: Arc::clone(&reset_circuit_flag),
+        },
     );
 
     let (icon_rgba, icon_w, icon_h) = load_app_icon();
@@ -271,6 +291,36 @@ fn main() {
                             clear_history_flag.store(true, Ordering::SeqCst);
                             if let Ok(mut g) = shared.lock() {
                                 g.history.clear();
+                            }
+                            last_push = Instant::now() - Duration::from_secs(10);
+                        }
+                        "toggle_fail_fast" => {
+                            cfg.fail_fast = !cfg.fail_fast;
+                            fail_fast_flag.store(cfg.fail_fast, Ordering::Relaxed);
+                            save_config(&cfg);
+                            last_push = Instant::now() - Duration::from_secs(10);
+                        }
+                        "toggle_circuit_breaker" => {
+                            cfg.circuit_breaker = !cfg.circuit_breaker;
+                            circuit_breaker_flag.store(cfg.circuit_breaker, Ordering::Relaxed);
+                            if !cfg.circuit_breaker {
+                                reset_circuit_flag.store(true, Ordering::SeqCst);
+                            }
+                            save_config(&cfg);
+                            last_push = Instant::now() - Duration::from_secs(10);
+                        }
+                        "reset_circuit" => {
+                            reset_circuit_flag.store(true, Ordering::SeqCst);
+                            if let Ok(mut g) = shared.lock() {
+                                g.tripped_circuit = None;
+                            }
+                            last_push = Instant::now() - Duration::from_secs(10);
+                        }
+                        "remove_session" => {
+                            if let (Some(root), Some(sid)) = (msg.project_root, msg.session_id) {
+                                if !root.is_empty() && !sid.is_empty() && !demo_mode {
+                                    remove_bulk_session(&PathBuf::from(root), &sid);
+                                }
                             }
                             last_push = Instant::now() - Duration::from_secs(10);
                         }
@@ -434,6 +484,8 @@ fn main() {
                                 .queue
                                 .into_iter()
                                 .map(|q| UiQueuedItem {
+                                    session_id: q.session_id,
+                                    project_root: q.project_root,
                                     origin: q.origin,
                                     session_name: q.session_name,
                                     target: q.target,
@@ -445,6 +497,8 @@ fn main() {
                                 .editing
                                 .into_iter()
                                 .map(|q| UiQueuedItem {
+                                    session_id: q.session_id,
+                                    project_root: q.project_root,
                                     origin: q.origin,
                                     session_name: q.session_name,
                                     target: q.target,
@@ -466,6 +520,7 @@ fn main() {
                                     time_label: h.timestamp.format("%H:%M").to_string(),
                                 })
                                 .collect(),
+                            tripped_circuit: snap.tripped_circuit,
                             app_ram_mb: snap.app_ram_mb,
                             watching_summary: snap.watching_summary,
                             pill_mode,
@@ -473,6 +528,8 @@ fn main() {
                             demo_mode,
                             auto_pill: cfg.auto_pill,
                             autostart,
+                            fail_fast: cfg.fail_fast,
+                            circuit_breaker: cfg.circuit_breaker,
                         };
 
                         if let Ok(json) = serde_json::to_string(&payload) {
@@ -524,6 +581,8 @@ fn build_snapshot(
             log_path: None,
         }];
         snap.queue = vec![QueuedItem {
+            session_id: "demo-ready".to_string(),
+            project_root: String::new(),
             origin: BuildOrigin::Antigravity,
             session_name: "Rebuild Wheel Mesh LODs".to_string(),
             target: "Shadyport".to_string(),
@@ -531,6 +590,8 @@ fn build_snapshot(
             reason: "Pronto · há 2m".to_string(),
         }];
         snap.editing = vec![QueuedItem {
+            session_id: "demo-edit".to_string(),
+            project_root: String::new(),
             origin: BuildOrigin::Claude,
             session_name: "Camera shoulder transition tweak".to_string(),
             target: "Shadyport".to_string(),

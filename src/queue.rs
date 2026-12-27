@@ -55,6 +55,7 @@ pub fn read_bulk_queue(project_root: &Path) -> Option<BulkQueueState> {
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| "Projeto".to_string());
+    let root_str = project_root.to_string_lossy().to_string();
 
     let mut active_task: Option<String> = None;
     let mut ready_queue = Vec::new();
@@ -92,6 +93,8 @@ pub fn read_bulk_queue(project_root: &Path) -> Option<BulkQueueState> {
                     format!("Pronto · {}", age_str)
                 };
                 ready_queue.push(QueuedItem {
+                    session_id: id,
+                    project_root: root_str.clone(),
                     origin,
                     session_name: clean_task,
                     target: worktree.clone(),
@@ -101,6 +104,8 @@ pub fn read_bulk_queue(project_root: &Path) -> Option<BulkQueueState> {
             }
             "edit" => {
                 editing_sessions.push(QueuedItem {
+                    session_id: id,
+                    project_root: root_str.clone(),
                     origin,
                     session_name: clean_task,
                     target: worktree.clone(),
@@ -117,6 +122,21 @@ pub fn read_bulk_queue(project_root: &Path) -> Option<BulkQueueState> {
         ready_queue,
         editing_sessions,
     })
+}
+
+/// Removes a stuck/ghost session from `Intermediate/BuildQueue/bulk.sqlite`.
+pub fn remove_bulk_session(project_root: &Path, session_id: &str) {
+    let db_path = project_root
+        .join("Intermediate")
+        .join("BuildQueue")
+        .join("bulk.sqlite");
+    if !db_path.exists() {
+        return;
+    }
+    if let Ok(conn) = Connection::open(&db_path) {
+        let _ = conn.busy_timeout(std::time::Duration::from_secs(3));
+        let _ = conn.execute("DELETE FROM sessions WHERE id = ?1", [session_id]);
+    }
 }
 
 fn format_age(secs: u64) -> String {

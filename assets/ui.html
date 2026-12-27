@@ -574,7 +574,8 @@
       const err = (st.errors || []).length;
       const hist = (st.history || []).length;
       const conf = pendingConfirm ? `${pendingConfirm.kind}:${pendingConfirm.pid || 0}` : 'none';
-      return `${activeTab}#${ab}#${q}#${ed}#${err}#${hist}#${conf}#${st.auto_pill}#${st.autostart}#${copiedIdx}`;
+      const circ = st.tripped_circuit ? `${st.tripped_circuit.worktree}:${st.tripped_circuit.error_code}:${st.tripped_circuit.blocked_count}` : 'ok';
+      return `${activeTab}#${ab}#${q}#${ed}#${err}#${hist}#${conf}#${circ}#${st.auto_pill}#${st.autostart}#${st.fail_fast}#${st.circuit_breaker}#${copiedIdx}`;
     }
 
     function forceRender() {
@@ -643,10 +644,45 @@
       `;
     }
 
+    function copyCircuitErr() {
+      if (!lastState || !lastState.tripped_circuit) return;
+      const c = lastState.tripped_circuit;
+      const text = `${c.file_line}: error ${c.error_code}: ${c.message}`;
+      if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
+      copiedIdx = 999;
+      forceRender();
+      setTimeout(() => { copiedIdx = -1; forceRender(); }, 1500);
+    }
+
+    function removeSession(root, sid) {
+      send('remove_session', { project_root: root, session_id: sid });
+    }
+
+    function renderCircuitBanner(st) {
+      const c = st.tripped_circuit;
+      if (!c) return '';
+      const blockedTxt = c.blocked_count > 0 ? ` · ${c.blocked_count} repetido(s) travado(s)` : '';
+      return `
+        <div class="inline-err" style="border-color:rgba(248,113,113,0.75);background:rgba(248,113,113,0.16)">
+          <div class="row-between">
+            <div style="min-width:0">
+              <div style="color:var(--red);font-weight:700;font-size:12px">Circuit Breaker ativo · ${esc(c.worktree)} (${esc(c.error_code)})</div>
+              <div style="color:var(--muted);font-size:11px;margin-top:2px">A travar builds repetidos até o ficheiro mudar${blockedTxt}</div>
+            </div>
+            <div style="display:flex;gap:5px;flex-shrink:0">
+              <button class="icon-btn ${copiedIdx === 999 ? 'active-green' : ''}" style="height:24px" onclick="copyCircuitErr()">${copiedIdx === 999 ? 'Copiado!' : 'Copiar'}</button>
+              <button class="icon-btn active-green" style="height:24px" onclick="send('reset_circuit')">Retomar</button>
+            </div>
+          </div>
+          <div class="mono truncate" style="font-size:11px;color:var(--fg)">${esc(c.file_line)}</div>
+        </div>
+      `;
+    }
+
     function renderLiveFull(st) {
       const builds = st.active_builds || [];
       const hasErrors = st.errors && st.errors.length > 0;
-      let html = renderConfirmBar();
+      let html = renderConfirmBar() + renderCircuitBanner(st);
 
       if (builds.length > 0) {
         html += `
@@ -716,6 +752,8 @@
               <div style="font-weight:600;font-size:13px">Nenhuma compilação em curso</div>
               <div style="color:var(--muted);font-size:11.5px">Assim que o Unreal começar a compilar, aparece aqui com controlos.</div>
               <div class="idle-btns">
+                <button class="icon-btn ${st.fail_fast ? 'active-amber' : ''}" title="Para o build 2s após o 1.º erro fatal" onclick="send('toggle_fail_fast')">Fail-Fast: ${st.fail_fast ? 'ON' : 'OFF'}</button>
+                <button class="icon-btn ${st.circuit_breaker ? 'active-red' : ''}" title="Trava builds repetidos até corrigir o erro" onclick="send('toggle_circuit_breaker')">Travar Erro: ${st.circuit_breaker ? 'ON' : 'OFF'}</button>
                 <button class="icon-btn" onclick="openBuildLog('')">Abrir Log</button>
                 <button class="icon-btn ${st.auto_pill ? 'active-blue' : ''}" onclick="send('toggle_auto_pill')">Auto-Mini: ${st.auto_pill ? 'ON' : 'OFF'}</button>
                 <button class="icon-btn ${st.autostart ? 'active-green' : ''}" onclick="send('toggle_autostart')">Startup: ${st.autostart ? 'ON' : 'OFF'}</button>
@@ -757,21 +795,27 @@
             <div class="q-card" style="color:var(--muted)">Sem tarefas à espera de compilação.</div>
           ` : `
             <div class="card-stack">
-              ${q.map((item, idx) => `
+              ${q.map((item, idx) => {
+                const safeRoot = esc(item.project_root || '').replace(/\\/g, '\\\\').replace(/'/g, '&#39;');
+                const safeSid = esc(item.session_id || '').replace(/'/g, '&#39;');
+                return `
                 <div class="q-card">
                   <div class="row-between">
                     <div style="display:flex;align-items:center;gap:6px;min-width:0">
                       <span class="mono" style="color:var(--muted)">#${idx + 1}</span>
                       ${originBadge(item.origin)}
                     </div>
-                    <span class="truncate" style="color:var(--muted);font-size:11px">${esc(item.reason)}</span>
+                    <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+                      <span class="truncate" style="color:var(--muted);font-size:11px">${esc(item.reason)}</span>
+                      ${item.session_id ? `<button class="icon-btn" style="height:20px;min-width:20px;padding:0 4px" title="Remover sessão presa da fila Bulk" onclick="removeSession('${safeRoot}','${safeSid}')">×</button>` : ''}
+                    </div>
                   </div>
                   <div class="row-between">
                     <span class="q-title truncate">${esc(item.session_name)}</span>
                     <span class="q-target mono">${esc(item.worktree)}</span>
                   </div>
-                </div>
-              `).join('')}
+                </div>`;
+              }).join('')}
             </div>
           `}
         </div>
@@ -798,18 +842,24 @@
       }
       return html + `
         <div class="card-stack">
-          ${ed.map(item => `
+          ${ed.map(item => {
+            const safeRoot = esc(item.project_root || '').replace(/\\/g, '\\\\').replace(/'/g, '&#39;');
+            const safeSid = esc(item.session_id || '').replace(/'/g, '&#39;');
+            return `
             <div class="q-card">
               <div class="row-between">
                 ${originBadge(item.origin)}
-                <span style="color:var(--muted);font-size:11px">${esc(item.reason)}</span>
+                <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+                  <span style="color:var(--muted);font-size:11px">${esc(item.reason)}</span>
+                  ${item.session_id ? `<button class="icon-btn" style="height:20px;min-width:20px;padding:0 4px" title="Remover sessão fantasma do Bulk" onclick="removeSession('${safeRoot}','${safeSid}')">×</button>` : ''}
+                </div>
               </div>
               <div class="row-between">
                 <span class="q-title truncate">${esc(item.session_name)}</span>
                 <span class="q-target mono">${esc(item.worktree)}</span>
               </div>
-            </div>
-          `).join('')}
+            </div>`;
+          }).join('')}
         </div>
       `;
     }

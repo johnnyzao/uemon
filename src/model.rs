@@ -120,11 +120,22 @@ impl ActiveBuild {
 
 #[derive(Debug, Clone)]
 pub struct QueuedItem {
+    pub session_id: String,
+    pub project_root: String,
     pub origin: BuildOrigin,
     pub session_name: String,
     pub target: String,
     pub worktree: String,
     pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TrippedCircuit {
+    pub worktree: String,
+    pub error_code: String,
+    pub file_line: String,
+    pub message: String,
+    pub blocked_count: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -146,6 +157,7 @@ pub struct MonitorSnapshot {
     pub editing: Vec<QueuedItem>,
     pub errors: Vec<BuildError>,
     pub history: Vec<HistoryEntry>,
+    pub tripped_circuit: Option<TrippedCircuit>,
     pub app_ram_mb: f32,
     pub watching_summary: String,
     pub active_log_path: Option<String>,

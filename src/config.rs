@@ -17,6 +17,10 @@ pub struct AppConfig {
     pub always_on_top: bool,
     #[serde(default = "default_true")]
     pub auto_pill: bool,
+    #[serde(default = "default_true")]
+    pub fail_fast: bool,
+    #[serde(default = "default_true")]
+    pub circuit_breaker: bool,
     pub watch_projects: Vec<PathBuf>,
     pub ubt_log_paths: Vec<PathBuf>,
 }
@@ -41,6 +45,8 @@ impl Default for AppConfig {
             show_toasts: true,
             always_on_top: true,
             auto_pill: true,
+            fail_fast: true,
+            circuit_breaker: true,
             watch_projects: Vec::new(),
             ubt_log_paths,
         }
