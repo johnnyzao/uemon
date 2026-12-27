@@ -143,7 +143,7 @@
     .tabs-wrap { padding: 12px 14px 4px; flex-shrink: 0; }
     .tabs {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(4, 1fr);
       gap: 4px;
       padding: 4px;
       border-radius: 11px;
@@ -154,17 +154,18 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      gap: 6px;
-      padding: 6px 8px;
+      gap: 5px;
+      padding: 6px 4px;
       border-radius: 8px;
       border: 1px solid transparent;
       background: transparent;
       color: var(--muted);
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 500;
       font-family: inherit;
       cursor: pointer;
       transition: all 140ms;
+      white-space: nowrap;
     }
     .tab-btn:hover { color: var(--fg); }
     .tab-btn.active {
@@ -426,6 +427,10 @@
           <span>Builds</span>
           <span id="badge-queue" class="tab-badge mono">0</span>
         </button>
+        <button class="tab-btn" data-tab="editing">
+          <span>A editar</span>
+          <span id="badge-edit" class="tab-badge mono" style="display:none">0</span>
+        </button>
         <button class="tab-btn" data-tab="errors">
           <span>Erros</span>
           <span id="badge-err" class="tab-badge err mono" style="display:none">0</span>
@@ -512,7 +517,6 @@
     let activeTab = 'live';
     let lastState = null;
     let lastStructKey = '';
-    let editingOpen = false;
     let pendingConfirm = null; // null | { kind: 'one', pid, isShaders, label } | { kind: 'all' }
     let copiedIdx = -1;
     let tick = 0;
@@ -570,7 +574,7 @@
       const err = (st.errors || []).length;
       const hist = (st.history || []).length;
       const conf = pendingConfirm ? `${pendingConfirm.kind}:${pendingConfirm.pid || 0}` : 'none';
-      return `${activeTab}#${ab}#${q}#${ed}#${editingOpen}#${err}#${hist}#${conf}#${st.auto_pill}#${st.autostart}#${copiedIdx}`;
+      return `${activeTab}#${ab}#${q}#${ed}#${err}#${hist}#${conf}#${st.auto_pill}#${st.autostart}#${copiedIdx}`;
     }
 
     function forceRender() {
@@ -773,33 +777,41 @@
         </div>
       `;
 
-      // Collapsible "A editar código" section so it never clutters the build queue
+      return html;
+    }
+
+    function renderEditingFull(st) {
       const ed = st.editing || [];
-      if (ed.length > 0) {
-        html += `
-          <div>
-            <button class="accordion-btn" onclick="toggleEditing()">
-              <span>A editar código agora (${ed.length})</span>
-              <span>${editingOpen ? 'Esconder ▲' : 'Ver ▼'}</span>
-            </button>
-            ${editingOpen ? `
-              <div class="card-stack" style="margin-top:7px">
-                ${ed.map(item => `
-                  <div class="q-card" style="opacity:0.85">
-                    <div class="row-between">
-                      ${originBadge(item.origin)}
-                      <span style="color:var(--muted);font-size:11px">${esc(item.reason)}</span>
-                    </div>
-                    <div class="q-title truncate" style="font-weight:500">${esc(item.session_name)}</div>
-                  </div>
-                `).join('')}
-              </div>
-            ` : ''}
+      let html = `
+        <div class="section-hdr" style="margin-bottom:0">
+          <span class="section-title">A editar código agora (${ed.length})</span>
+          <span>Sessões Bulk</span>
+        </div>
+      `;
+      if (ed.length === 0) {
+        return html + `
+          <div class="card" style="text-align:center;padding:28px 14px">
+            <div style="color:var(--green);font-weight:600;margin-bottom:4px">Ninguém a editar agora</div>
+            <div style="color:var(--muted)">Sessões em curso no Bulk.py aparecem aqui separadas da fila de builds.</div>
           </div>
         `;
       }
-
-      return html;
+      return html + `
+        <div class="card-stack">
+          ${ed.map(item => `
+            <div class="q-card">
+              <div class="row-between">
+                ${originBadge(item.origin)}
+                <span style="color:var(--muted);font-size:11px">${esc(item.reason)}</span>
+              </div>
+              <div class="row-between">
+                <span class="q-title truncate">${esc(item.session_name)}</span>
+                <span class="q-target mono">${esc(item.worktree)}</span>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `;
     }
 
     function updateLiveValuesInPlace(st) {
@@ -936,6 +948,13 @@
 
       const qCount = builds.length + (st.queue ? st.queue.length : 0);
       document.getElementById('badge-queue').textContent = qCount;
+      const editBadge = document.getElementById('badge-edit');
+      if (st.editing && st.editing.length > 0) {
+        editBadge.style.display = 'inline-block';
+        editBadge.textContent = st.editing.length;
+      } else {
+        editBadge.style.display = 'none';
+      }
       const errBadge = document.getElementById('badge-err');
       if (st.errors && st.errors.length > 0) {
         errBadge.style.display = 'inline-block';
@@ -986,6 +1005,7 @@
         const body = document.getElementById('body');
         const prevScroll = body.scrollTop;
         if (activeTab === 'live') body.innerHTML = renderLiveFull(st);
+        else if (activeTab === 'editing') body.innerHTML = renderEditingFull(st);
         else if (activeTab === 'errors') body.innerHTML = renderErrorsFull(st);
         else body.innerHTML = renderHistoryFull(st);
         body.scrollTop = prevScroll;
