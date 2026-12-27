@@ -101,6 +101,7 @@ pub struct ActiveBuild {
     pub worker_count: u32,
     pub worker_label: String,
     pub current_file: String,
+    pub log_path: Option<String>,
 }
 
 impl ActiveBuild {
@@ -140,12 +141,12 @@ pub struct HistoryEntry {
 
 #[derive(Debug, Clone, Default)]
 pub struct MonitorSnapshot {
-    pub active: Option<ActiveBuild>,
+    pub active_builds: Vec<ActiveBuild>,
     pub queue: Vec<QueuedItem>,
+    pub editing: Vec<QueuedItem>,
     pub errors: Vec<BuildError>,
     pub history: Vec<HistoryEntry>,
     pub app_ram_mb: f32,
-    pub app_cpu_pct: f32,
     pub watching_summary: String,
     pub active_log_path: Option<String>,
 }

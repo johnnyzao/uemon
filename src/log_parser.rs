@@ -55,10 +55,6 @@ impl LogTailer {
         }
     }
 
-    pub fn current_path(&self) -> &PathBuf {
-        &self.path
-    }
-
     pub fn reset_for_new_build(&mut self) {
         self.step = 0;
         self.total = 0;

@@ -21,9 +21,6 @@
       --amber: #fbbf24;
       --green: #34d399;
       --red: #f87171;
-      --purple: #c084fc;
-      --orange: #fb923c;
-      --pink: #f472b6;
     }
     html, body {
       width: 100%;
@@ -51,7 +48,6 @@
       to { transform: rotate(360deg); }
     }
 
-    /* Full App Shell */
     .shell {
       display: flex;
       flex-direction: column;
@@ -62,7 +58,6 @@
       overflow: hidden;
     }
 
-    /* Draggable Top Chrome */
     .header {
       display: flex;
       align-items: center;
@@ -124,9 +119,10 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
+      gap: 5px;
       height: 26px;
       min-width: 26px;
-      padding: 0 7px;
+      padding: 0 8px;
       border-radius: 6px;
       background: var(--card);
       border: 1px solid var(--border);
@@ -137,32 +133,14 @@
       transition: background 120ms, color 120ms, border-color 120ms;
     }
     .icon-btn:hover { background: var(--surface); color: var(--fg); }
-    .icon-btn.active-blue {
-      border-color: var(--blue);
-      color: var(--blue);
-      background: rgba(59, 130, 246, 0.12);
-    }
-    .icon-btn.active-amber {
-      border-color: var(--amber);
-      color: var(--amber);
-      background: rgba(251, 191, 36, 0.12);
-    }
-    .icon-btn.active-red {
-      border-color: var(--red);
-      color: var(--red);
-      background: rgba(248, 113, 113, 0.14);
-    }
-    .icon-btn.active-green {
-      border-color: var(--green);
-      color: var(--green);
-      background: rgba(52, 211, 153, 0.12);
-    }
+    .icon-btn.active-blue { border-color: var(--blue); color: var(--blue); background: rgba(59, 130, 246, 0.12); }
+    .icon-btn.active-amber { border-color: var(--amber); color: var(--amber); background: rgba(251, 191, 36, 0.12); }
+    .icon-btn.active-red { border-color: var(--red); color: var(--red); background: rgba(248, 113, 113, 0.16); font-weight: 600; }
+    .icon-btn.solid-red { border-color: var(--red); background: var(--red); color: #0b0b0e; font-weight: 700; }
+    .icon-btn.solid-red:hover { opacity: 0.9; background: var(--red); color: #0b0b0e; }
+    .icon-btn.active-green { border-color: var(--green); color: var(--green); background: rgba(52, 211, 153, 0.12); }
 
-    /* Segmented Tabs */
-    .tabs-wrap {
-      padding: 12px 14px 4px;
-      flex-shrink: 0;
-    }
+    .tabs-wrap { padding: 12px 14px 4px; flex-shrink: 0; }
     .tabs {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -205,14 +183,8 @@
       border: 1px solid var(--border);
       color: var(--fg);
     }
-    .tab-badge.err {
-      background: var(--red);
-      border-color: var(--red);
-      color: #0b0b0e;
-      font-weight: 700;
-    }
+    .tab-badge.err { background: var(--red); border-color: var(--red); color: #0b0b0e; font-weight: 700; }
 
-    /* Scrollable Main Body */
     .body {
       flex: 1;
       overflow-y: auto;
@@ -229,15 +201,12 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 8px;
       margin-bottom: 7px;
       font-size: 11px;
       color: var(--muted);
     }
-    .section-title {
-      font-weight: 600;
-      letter-spacing: 0.05em;
-      text-transform: uppercase;
-    }
+    .section-title { font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
 
     .card {
       background: var(--card);
@@ -247,7 +216,18 @@
     }
     .card-stack { display: flex; flex-direction: column; gap: 8px; }
 
-    /* Origin Badge */
+    .confirm-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 11px;
+      border: 1px solid rgba(248, 113, 113, 0.65);
+      background: rgba(248, 113, 113, 0.14);
+    }
+    .confirm-text { font-size: 12px; font-weight: 500; color: var(--fg); }
+
     .origin-badge {
       display: inline-flex;
       align-items: center;
@@ -260,68 +240,19 @@
     }
     .origin-badge svg { width: 13px; height: 13px; flex-shrink: 0; }
 
-    /* Active Build Card */
-    .row-between {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-    }
-    .build-title {
-      font-size: 14px;
-      font-weight: 600;
-      margin-top: 7px;
-      line-height: 1.3;
-    }
-    .build-target {
-      font-size: 11.5px;
-      color: var(--muted);
-      margin-top: 2px;
-    }
+    .row-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .build-title { font-size: 13.5px; font-weight: 600; margin-top: 7px; line-height: 1.3; }
+    .build-target { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
 
-    /* 4-Stage Pipeline Stepper */
-    .stepper {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      margin-top: 12px;
-    }
-    .step-item {
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      font-size: 11.5px;
-      color: var(--muted);
-      flex-shrink: 0;
-    }
+    .stepper { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+    .step-item { display: flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--muted); flex-shrink: 0; }
     .step-item.curr { color: var(--fg); font-weight: 600; }
     .step-dot { width: 7px; height: 7px; border-radius: 999px; flex-shrink: 0; }
     .step-line { flex: 1; height: 1px; background: var(--border); min-width: 8px; }
 
-    /* Progress Bar */
-    .prog-meta {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-top: 12px;
-      margin-bottom: 6px;
-      font-size: 12px;
-    }
-    .prog-track {
-      position: relative;
-      width: 100%;
-      height: 7px;
-      border-radius: 999px;
-      background: #17171d;
-      overflow: hidden;
-    }
-    .prog-fill {
-      position: relative;
-      height: 100%;
-      border-radius: 999px;
-      transition: width 300ms ease;
-      overflow: hidden;
-    }
+    .prog-meta { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; margin-bottom: 5px; font-size: 12px; }
+    .prog-track { position: relative; width: 100%; height: 7px; border-radius: 999px; background: #17171d; overflow: hidden; }
+    .prog-fill { position: relative; height: 100%; border-radius: 999px; transition: width 300ms ease; overflow: hidden; }
     .prog-shimmer {
       position: absolute;
       inset: 0;
@@ -330,61 +261,41 @@
       animation: shimmerBar 2s linear infinite;
     }
 
-    /* Live File + Worker Bars */
     .worker-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      margin-top: 12px;
-      padding-top: 10px;
+      margin-top: 10px;
+      padding-top: 9px;
       border-top: 1px solid var(--border);
     }
-    .worker-bars {
-      display: flex;
-      align-items: flex-end;
-      gap: 2px;
-      height: 20px;
-      width: 86px;
-      flex-shrink: 0;
-    }
-    .wbar {
-      flex: 1;
-      border-radius: 1.5px;
-      transition: height 280ms ease;
-    }
+    .worker-bars { display: flex; align-items: flex-end; gap: 2px; height: 20px; width: 86px; flex-shrink: 0; }
+    .wbar { flex: 1; border-radius: 1.5px; transition: height 280ms ease; }
 
     .quick-actions {
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 8px;
       margin-top: 10px;
       padding-top: 8px;
       border-top: 1px solid rgba(35, 35, 43, 0.65);
     }
 
-    /* Error Alert Banner */
-    .err-banner {
-      width: 100%;
+    .inline-err {
+      padding: 9px 11px;
+      border-radius: 10px;
+      border: 1px solid rgba(248, 113, 113, 0.45);
+      background: rgba(248, 113, 113, 0.1);
       display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 9px 12px;
-      border-radius: 11px;
-      border: 1px solid rgba(248, 113, 113, 0.5);
-      background: rgba(248, 113, 113, 0.11);
-      color: var(--red);
-      font-size: 12px;
-      font-family: inherit;
-      cursor: pointer;
+      flex-direction: column;
+      gap: 5px;
     }
-    .err-banner:hover { background: rgba(248, 113, 113, 0.16); }
 
-    /* Idle Card */
     .idle-box {
       text-align: center;
-      padding: 14px 10px;
+      padding: 12px 10px;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -399,17 +310,9 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      margin-bottom: 2px;
     }
-    .idle-btns {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 6px;
-      margin-top: 6px;
-    }
+    .idle-btns { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 6px; }
 
-    /* Queue Card */
     .q-card {
       background: var(--card);
       border: 1px solid var(--border);
@@ -422,7 +325,22 @@
     .q-title { font-size: 12.5px; font-weight: 600; color: var(--fg); }
     .q-target { font-size: 11px; color: var(--muted); flex-shrink: 0; }
 
-    /* Footer */
+    .accordion-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 11px;
+      border-radius: 10px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 11.5px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .accordion-btn:hover { color: var(--fg); border-color: var(--border-strong); }
+
     .footer {
       display: flex;
       align-items: center;
@@ -452,19 +370,8 @@
       overflow: hidden;
     }
     .pill-shell:hover { border-color: var(--blue); }
-    .mini-ring {
-      position: absolute;
-      inset: 3px;
-      width: calc(100% - 6px);
-      height: calc(100% - 6px);
-      transform: rotate(-90deg);
-      pointer-events: none;
-    }
-    .mini-mascot {
-      width: 34px;
-      height: 34px;
-      pointer-events: none;
-    }
+    .mini-ring { position: absolute; inset: 3px; width: calc(100% - 6px); height: calc(100% - 6px); transform: rotate(-90deg); pointer-events: none; }
+    .mini-mascot { width: 34px; height: 34px; pointer-events: none; }
     .mini-badge {
       position: absolute;
       bottom: 4px;
@@ -486,7 +393,6 @@
   </style>
 </head>
 <body>
-  <!-- FULL CONTROL CENTER SHELL -->
   <div class="shell">
     <header class="header">
       <div class="drag-zone" id="drag-full">
@@ -517,7 +423,7 @@
     <div class="tabs-wrap">
       <div class="tabs">
         <button class="tab-btn active" data-tab="live">
-          <span>Ativo &amp; Fila</span>
+          <span>Builds</span>
           <span id="badge-queue" class="tab-badge mono">0</span>
         </button>
         <button class="tab-btn" data-tab="errors">
@@ -596,7 +502,7 @@
       Codex:        { label: 'Codex',         color: '#859BFF', bg: 'rgba(101,123,250,0.16)', icon: CODEX_SVG },
       Antigravity:  { label: 'Antigravity',   color: '#60a5fa', bg: 'rgba(49,134,255,0.16)',  icon: AGY_SVG },
       Claude:       { label: 'Claude',        color: '#DC906A', bg: 'rgba(220,144,106,0.16)', icon: CLAUDE_SVG },
-      VisualStudio: { label: 'Visual Studio', color: '#c084fc', bg: 'rgba(192,132,252,0.16)', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 9h6v6H9z"/></svg>' },
+      VisualStudio: { label: 'Visual Studio', color: '#c084fc', bg: 'rgba(192,132,252,0.16)', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 9h6v6H9z"/></svg>' },
       Rider:        { label: 'Rider',         color: '#f472b6', bg: 'rgba(244,114,182,0.16)', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/></svg>' },
       UnrealEditor: { label: 'Unreal Editor', color: '#60a5fa', bg: 'rgba(96,165,250,0.16)',  icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg>' },
       Terminal:     { label: 'Terminal',      color: '#34d399', bg: 'rgba(52,211,153,0.16)',  icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>' },
@@ -605,7 +511,9 @@
 
     let activeTab = 'live';
     let lastState = null;
-    let killArmedUntil = 0;
+    let lastStructKey = '';
+    let editingOpen = false;
+    let pendingConfirm = null; // null | { kind: 'one', pid, isShaders, label } | { kind: 'all' }
     let copiedIdx = -1;
     let tick = 0;
 
@@ -630,76 +538,167 @@
       return `<span class="origin-badge" style="color:${o.color};background:${o.bg}">${o.icon}<span>${o.label}</span></span>`;
     }
 
+    function buildColor(b, hasErrors) {
+      if (hasErrors) return '#f87171';
+      if (b.phase === 'Shaders') return '#fbbf24';
+      if (b.phase === 'Error') return '#f87171';
+      if (b.phase === 'Succeeded') return '#34d399';
+      return '#3b82f6';
+    }
+
     function statusColor(st) {
       if (st.errors && st.errors.length > 0) return '#f87171';
-      if (st.active) {
-        if (st.active.phase === 'Shaders') return '#fbbf24';
-        if (st.active.phase === 'Error') return '#f87171';
-        if (st.active.phase === 'Succeeded') return '#34d399';
-        return '#3b82f6';
-      }
+      const first = (st.active_builds || [])[0];
+      if (first) return buildColor(first, false);
       return '#34d399';
     }
 
-    function workerBars(count, color) {
+    function workerBarsHtml(idPrefix, count, color) {
       let h = '';
       for (let i = 0; i < 16; i++) {
         const on = i < count;
         const pct = on ? (32 + ((i * 23 + tick * 17) % 68)) : 18;
-        h += `<span class="wbar" style="height:${pct}%;background:${on ? color : '#23232b'};opacity:${on ? 0.9 : 0.45}"></span>`;
+        h += `<span id="${idPrefix}-wb-${i}" class="wbar" style="height:${pct}%;background:${on ? color : '#23232b'};opacity:${on ? 0.9 : 0.45}"></span>`;
       }
       return `<div class="worker-bars">${h}</div>`;
     }
 
-    function renderLive(st, color) {
-      let html = '';
-      if (st.active) {
-        const a = st.active;
-        const pct = a.total > 0 ? Math.min(100, Math.round((a.step / a.total) * 100)) : 20;
-        const stagesHtml = a.stages.map((lbl, idx) => {
-          const done = idx < a.stage_index;
-          const curr = idx === a.stage_index;
-          const dotCol = curr ? color : (done ? '#34d399' : '#32323e');
-          return `<div class="step-item ${curr ? 'curr' : ''}"><span class="step-dot" style="background:${dotCol}"></span><span>${esc(lbl)}</span></div>`;
-        }).join('<span class="step-line"></span>');
+    function computeStructKey(st) {
+      const ab = (st.active_builds || []).map(b => `${b.pid}:${b.phase}:${b.stage_index}:${b.session_name}`).join('|');
+      const q = (st.queue || []).map(x => `${x.session_name}:${x.reason}`).join('|');
+      const ed = (st.editing || []).map(x => `${x.session_name}:${x.reason}`).join('|');
+      const err = (st.errors || []).length;
+      const hist = (st.history || []).length;
+      const conf = pendingConfirm ? `${pendingConfirm.kind}:${pendingConfirm.pid || 0}` : 'none';
+      return `${activeTab}#${ab}#${q}#${ed}#${editingOpen}#${err}#${hist}#${conf}#${st.auto_pill}#${st.autostart}#${copiedIdx}`;
+    }
 
-        const armed = Date.now() < killArmedUntil;
+    function forceRender() {
+      lastStructKey = '';
+      if (lastState) renderState(lastState);
+    }
+
+    function askKillOne(pid, isShaders, label) {
+      pendingConfirm = { kind: 'one', pid, isShaders, label };
+      forceRender();
+    }
+
+    function askKillAll() {
+      pendingConfirm = { kind: 'all' };
+      forceRender();
+    }
+
+    function cancelConfirm() {
+      pendingConfirm = null;
+      forceRender();
+    }
+
+    function executeConfirm() {
+      if (!pendingConfirm) return;
+      if (pendingConfirm.kind === 'all') {
+        send('kill_all');
+      } else {
+        send('kill_build', { pid: pendingConfirm.pid, is_shaders: pendingConfirm.isShaders });
+      }
+      pendingConfirm = null;
+      forceRender();
+    }
+
+    function toggleEditing() {
+      editingOpen = !editingOpen;
+      forceRender();
+    }
+
+    function openBuildLog(logPath) {
+      send('open_log', { log_path: logPath || '' });
+    }
+
+    function copyErr(idx) {
+      if (!lastState || !lastState.errors || !lastState.errors[idx]) return;
+      const e = lastState.errors[idx];
+      const text = `${e.file_line}: error ${e.code}: ${e.message}`;
+      if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
+      copiedIdx = idx;
+      forceRender();
+      setTimeout(() => { copiedIdx = -1; forceRender(); }, 1500);
+    }
+
+    function renderConfirmBar() {
+      if (!pendingConfirm) return '';
+      const msg = pendingConfirm.kind === 'all'
+        ? 'Parar TODAS as compilações e workers ativos?'
+        : `Parar "${esc(pendingConfirm.label)}"?`;
+      return `
+        <div class="confirm-bar">
+          <span class="confirm-text truncate">${msg}</span>
+          <div style="display:flex;gap:6px;flex-shrink:0">
+            <button class="icon-btn" onclick="cancelConfirm()">Cancelar</button>
+            <button class="icon-btn solid-red" onclick="executeConfirm()">Sim, Parar</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderLiveFull(st) {
+      const builds = st.active_builds || [];
+      const hasErrors = st.errors && st.errors.length > 0;
+      let html = renderConfirmBar();
+
+      if (builds.length > 0) {
         html += `
           <div>
             <div class="section-hdr">
-              <span class="section-title">A compilar agora</span>
-              <span class="mono">${fmt(a.elapsed_secs)}</span>
+              <span class="section-title">A compilar agora (${builds.length})</span>
+              <button class="icon-btn active-red" style="height:22px;padding:0 8px" onclick="askKillAll()">Parar Tudo</button>
             </div>
-            <div class="card">
-              <div class="row-between">
-                ${originBadge(a.origin)}
-                <span class="mono truncate" style="color:var(--muted);font-size:11.5px">${esc(a.worktree)}</span>
-              </div>
-              <div class="build-title truncate">${esc(a.session_name)}</div>
-              <div class="build-target truncate">${esc(a.target)}</div>
-              <div class="stepper">${stagesHtml}</div>
-              <div class="prog-meta mono">
-                <span style="color:var(--muted)">${a.total > 0 ? `[${a.step}/${a.total}]` : esc(a.phase_label)}</span>
-                <span style="font-weight:600">${pct}%</span>
-              </div>
-              <div class="prog-track">
-                <div class="prog-fill" style="width:${pct}%;background:${color}">
-                  <div class="prog-shimmer"></div>
-                </div>
-              </div>
-              <div class="worker-row">
-                <div style="min-width:0">
-                  <div class="mono truncate" style="font-size:11.5px">${esc(a.current_file)}</div>
-                  <div class="mono truncate" style="font-size:11px;color:var(--muted);margin-top:2px">${esc(a.worker_label)}</div>
-                </div>
-                ${workerBars(a.worker_count, color)}
-              </div>
-              <div class="quick-actions">
-                <button class="icon-btn" onclick="send('open_log')">Abrir Log</button>
-                <button class="icon-btn ${armed ? 'active-red' : ''}" onclick="onKillClick(${a.pid}, ${a.phase === 'Shaders'})">
-                  ${armed ? 'Confirmar Matar?' : 'Matar Build'}
-                </button>
-              </div>
+            <div class="card-stack">
+              ${builds.map((a, idx) => {
+                const col = buildColor(a, hasErrors && idx === 0);
+                const pct = a.total > 0 ? Math.min(100, Math.round((a.step / a.total) * 100)) : 20;
+                const stagesHtml = a.stages.map((lbl, sIdx) => {
+                  const done = sIdx < a.stage_index;
+                  const curr = sIdx === a.stage_index;
+                  const dotCol = curr ? col : (done ? '#34d399' : '#32323e');
+                  return `<div class="step-item ${curr ? 'curr' : ''}"><span class="step-dot" style="background:${dotCol}"></span><span>${esc(lbl)}</span></div>`;
+                }).join('<span class="step-line"></span>');
+                const safeLog = esc(a.log_path || '').replace(/'/g, '&#39;');
+                const safeLabel = esc(a.worktree || a.session_name).replace(/'/g, '&#39;');
+
+                return `
+                  <div class="card">
+                    <div class="row-between">
+                      ${originBadge(a.origin)}
+                      <div style="display:flex;align-items:center;gap:8px;min-width:0">
+                        <span class="mono truncate" style="color:var(--muted);font-size:11px">${esc(a.worktree)}</span>
+                        <span id="ab-time-${idx}" class="mono" style="color:var(--muted);font-size:11.5px">${fmt(a.elapsed_secs)}</span>
+                      </div>
+                    </div>
+                    <div class="build-title truncate">${esc(a.session_name)}</div>
+                    <div class="build-target truncate">${esc(a.target)}</div>
+                    <div class="stepper">${stagesHtml}</div>
+                    <div class="prog-meta mono">
+                      <span id="ab-step-${idx}" style="color:var(--muted)">${a.total > 0 ? `[${a.step}/${a.total}]` : esc(a.phase_label)}</span>
+                      <span id="ab-pct-${idx}" style="font-weight:600">${pct}%</span>
+                    </div>
+                    <div class="prog-track">
+                      <div id="ab-fill-${idx}" class="prog-fill" style="width:${pct}%;background:${col}">
+                        <div class="prog-shimmer"></div>
+                      </div>
+                    </div>
+                    <div class="worker-row">
+                      <div style="min-width:0">
+                        <div id="ab-file-${idx}" class="mono truncate" style="font-size:11.5px">${esc(a.current_file)}</div>
+                        <div id="ab-wrk-${idx}" class="mono truncate" style="font-size:11px;color:var(--muted);margin-top:2px">${esc(a.worker_label)}</div>
+                      </div>
+                      ${workerBarsHtml(`ab-${idx}`, a.worker_count, col)}
+                    </div>
+                    <div class="quick-actions">
+                      <button class="icon-btn" onclick="openBuildLog('${safeLog}')">Abrir Log</button>
+                      <button class="icon-btn active-red" onclick="askKillOne(${a.pid}, ${a.phase === 'Shaders'}, '${safeLabel}')">Parar Build</button>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
             </div>
           </div>
         `;
@@ -711,10 +710,10 @@
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="20 6 9 17 4 12"/></svg>
               </div>
               <div style="font-weight:600;font-size:13px">Nenhuma compilação em curso</div>
-              <div style="color:var(--muted);font-size:11.5px">O UEMon acorda automaticamente assim que um build arrancar.</div>
+              <div style="color:var(--muted);font-size:11.5px">Assim que o Unreal começar a compilar, aparece aqui com controlos.</div>
               <div class="idle-btns">
-                <button class="icon-btn" onclick="send('open_log')">Abrir Log</button>
-                <button class="icon-btn ${st.auto_pill ? 'active-blue' : ''}" onclick="send('toggle_auto_pill')">Auto-Cápsula: ${st.auto_pill ? 'ON' : 'OFF'}</button>
+                <button class="icon-btn" onclick="openBuildLog('')">Abrir Log</button>
+                <button class="icon-btn ${st.auto_pill ? 'active-blue' : ''}" onclick="send('toggle_auto_pill')">Auto-Mini: ${st.auto_pill ? 'ON' : 'OFF'}</button>
                 <button class="icon-btn ${st.autostart ? 'active-green' : ''}" onclick="send('toggle_autostart')">Startup: ${st.autostart ? 'ON' : 'OFF'}</button>
               </div>
             </div>
@@ -722,35 +721,43 @@
         `;
       }
 
-      if (st.errors && st.errors.length > 0) {
-        const codes = st.errors.map(e => e.code).slice(0, 3).join(', ');
+      // Inline latest error right on the main tab
+      if (hasErrors) {
+        const e = st.errors[0];
         html += `
-          <button class="err-banner" onclick="switchTab('errors')">
-            <div style="display:flex;align-items:center;gap:8px;min-width:0">
-              <span class="dot-core" style="background:var(--red);width:7px;height:7px;flex-shrink:0"></span>
-              <span class="truncate" style="font-weight:500">${st.errors.length} erro(s) no build atual (${esc(codes)})</span>
+          <div class="inline-err">
+            <div class="row-between">
+              <div style="display:flex;align-items:center;gap:6px;min-width:0">
+                <span class="mono" style="color:var(--red);font-weight:700">${esc(e.code)}</span>
+                <span class="truncate" style="color:var(--red);font-weight:500">${st.errors.length} erro(s) detetado(s)</span>
+              </div>
+              <div style="display:flex;gap:5px;flex-shrink:0">
+                <button class="icon-btn ${copiedIdx === 0 ? 'active-green' : ''}" style="height:22px" onclick="copyErr(0)">${copiedIdx === 0 ? 'Copiado!' : 'Copiar'}</button>
+                <button class="icon-btn active-red" style="height:22px" onclick="switchTab('errors')">Ver todos</button>
+              </div>
             </div>
-            <span style="font-weight:600;flex-shrink:0">Inspecionar &rarr;</span>
-          </button>
+            <div class="mono truncate" style="font-size:11px;color:var(--fg)">${esc(e.file_line)}</div>
+          </div>
         `;
       }
 
+      // Real build queue (only ready/fix builds waiting to compile)
       const q = st.queue || [];
       html += `
         <div>
           <div class="section-hdr">
-            <span class="section-title">Fila de espera (${q.length})</span>
-            <span>Ordem de entrada</span>
+            <span class="section-title">Prontos para compilar (${q.length})</span>
+            <span>Fila Bulk</span>
           </div>
           ${q.length === 0 ? `
-            <div class="q-card" style="color:var(--muted)">Fila vazia — próximo build arranca de imediato.</div>
+            <div class="q-card" style="color:var(--muted)">Sem tarefas à espera de compilação.</div>
           ` : `
             <div class="card-stack">
               ${q.map((item, idx) => `
                 <div class="q-card">
                   <div class="row-between">
                     <div style="display:flex;align-items:center;gap:6px;min-width:0">
-                      <span class="mono" style="color:var(--muted)">#${st.active ? idx + 2 : idx + 1}</span>
+                      <span class="mono" style="color:var(--muted)">#${idx + 1}</span>
                       ${originBadge(item.origin)}
                     </div>
                     <span class="truncate" style="color:var(--muted);font-size:11px">${esc(item.reason)}</span>
@@ -765,15 +772,78 @@
           `}
         </div>
       `;
+
+      // Collapsible "A editar código" section so it never clutters the build queue
+      const ed = st.editing || [];
+      if (ed.length > 0) {
+        html += `
+          <div>
+            <button class="accordion-btn" onclick="toggleEditing()">
+              <span>A editar código agora (${ed.length})</span>
+              <span>${editingOpen ? 'Esconder ▲' : 'Ver ▼'}</span>
+            </button>
+            ${editingOpen ? `
+              <div class="card-stack" style="margin-top:7px">
+                ${ed.map(item => `
+                  <div class="q-card" style="opacity:0.85">
+                    <div class="row-between">
+                      ${originBadge(item.origin)}
+                      <span style="color:var(--muted);font-size:11px">${esc(item.reason)}</span>
+                    </div>
+                    <div class="q-title truncate" style="font-weight:500">${esc(item.session_name)}</div>
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }
+
       return html;
     }
 
-    function renderErrors(st) {
+    function updateLiveValuesInPlace(st) {
+      const builds = st.active_builds || [];
+      const hasErrors = st.errors && st.errors.length > 0;
+      builds.forEach((a, idx) => {
+        const col = buildColor(a, hasErrors && idx === 0);
+        const pct = a.total > 0 ? Math.min(100, Math.round((a.step / a.total) * 100)) : 20;
+        const elTime = document.getElementById(`ab-time-${idx}`);
+        const elStep = document.getElementById(`ab-step-${idx}`);
+        const elPct = document.getElementById(`ab-pct-${idx}`);
+        const elFill = document.getElementById(`ab-fill-${idx}`);
+        const elFile = document.getElementById(`ab-file-${idx}`);
+        const elWrk = document.getElementById(`ab-wrk-${idx}`);
+
+        if (elTime) elTime.textContent = fmt(a.elapsed_secs);
+        if (elStep) elStep.textContent = a.total > 0 ? `[${a.step}/${a.total}]` : a.phase_label;
+        if (elPct) elPct.textContent = `${pct}%`;
+        if (elFill) {
+          elFill.style.width = `${pct}%`;
+          elFill.style.background = col;
+        }
+        if (elFile) elFile.textContent = a.current_file;
+        if (elWrk) elWrk.textContent = a.worker_label;
+
+        for (let i = 0; i < 16; i++) {
+          const bar = document.getElementById(`ab-${idx}-wb-${i}`);
+          if (bar) {
+            const on = i < a.worker_count;
+            const hPct = on ? (32 + ((i * 23 + tick * 17) % 68)) : 18;
+            bar.style.height = `${hPct}%`;
+            bar.style.background = on ? col : '#23232b';
+            bar.style.opacity = on ? '0.9' : '0.45';
+          }
+        }
+      });
+    }
+
+    function renderErrorsFull(st) {
       const errs = st.errors || [];
       let html = `
         <div class="section-hdr" style="margin-bottom:0">
           <span class="section-title">Diagnóstico (${errs.length})</span>
-          <button class="icon-btn" onclick="send('open_log')">Abrir Log.txt</button>
+          <button class="icon-btn" onclick="openBuildLog('')">Abrir Log</button>
         </div>
       `;
       if (errs.length === 0) {
@@ -799,12 +869,18 @@
       `).join('')}</div>`;
     }
 
-    function renderHistory(st) {
+    function renderHistoryFull(st) {
       const hist = st.history || [];
+      let html = `
+        <div class="section-hdr" style="margin-bottom:0">
+          <span class="section-title">Compilações anteriores (${hist.length})</span>
+          ${hist.length > 0 ? `<button class="icon-btn" onclick="send('clear_history')">Limpar</button>` : ''}
+        </div>
+      `;
       if (hist.length === 0) {
-        return `<div class="card" style="text-align:center;padding:28px 14px;color:var(--muted)">Ainda sem histórico de builds.</div>`;
+        return html + `<div class="card" style="text-align:center;padding:28px 14px;color:var(--muted)">Ainda sem histórico de builds.</div>`;
       }
-      return `<div class="card-stack">${hist.map(h => `
+      return html + `<div class="card-stack">${hist.map(h => `
         <div class="q-card">
           <div class="row-between">
             <div style="display:flex;align-items:center;gap:7px;min-width:0">
@@ -827,27 +903,7 @@
       document.querySelectorAll('.tab-btn').forEach(b => {
         b.classList.toggle('active', b.dataset.tab === tab);
       });
-      if (lastState) renderState(lastState);
-    }
-
-    function onKillClick(pid, isShaders) {
-      if (Date.now() < killArmedUntil) {
-        killArmedUntil = 0;
-        send('kill_build', { pid, is_shaders: isShaders });
-      } else {
-        killArmedUntil = Date.now() + 3000;
-      }
-      if (lastState) renderState(lastState);
-    }
-
-    function copyErr(idx) {
-      if (!lastState || !lastState.errors || !lastState.errors[idx]) return;
-      const e = lastState.errors[idx];
-      const text = `${e.file_line}: error ${e.code}: ${e.message}`;
-      if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
-      copiedIdx = idx;
-      renderState(lastState);
-      setTimeout(() => { copiedIdx = -1; if (lastState) renderState(lastState); }, 1500);
+      forceRender();
     }
 
     function renderState(st) {
@@ -855,14 +911,19 @@
       tick += 1;
       document.body.classList.toggle('pill-mode', !!st.pill_mode);
 
+      const builds = st.active_builds || [];
+      const first = builds[0] || null;
       const col = statusColor(st);
+
       document.getElementById('hdr-dot').style.background = col;
       const ring = document.getElementById('hdr-ring');
       ring.style.background = col;
-      ring.style.display = st.active ? 'block' : 'none';
+      ring.style.display = first ? 'block' : 'none';
 
-      document.getElementById('hdr-sub').textContent = st.active
-        ? `${st.active.phase_label} · ${st.active.worker_label}`
+      document.getElementById('hdr-sub').textContent = first
+        ? (builds.length > 1
+            ? `${builds.length} builds em paralelo · ${first.worker_label}`
+            : `${first.phase_label} · ${first.worker_label}`)
         : 'Tudo limpo · Nenhum build ativo';
 
       const ramTxt = `${(st.app_ram_mb || 0).toFixed(1)} MB`;
@@ -873,7 +934,7 @@
       document.getElementById('btn-pin').classList.toggle('active-blue', !!st.always_on_top);
       document.getElementById('btn-demo').classList.toggle('active-amber', !!st.demo_mode);
 
-      const qCount = (st.active ? 1 : 0) + (st.queue ? st.queue.length : 0);
+      const qCount = builds.length + (st.queue ? st.queue.length : 0);
       document.getElementById('badge-queue').textContent = qCount;
       const errBadge = document.getElementById('badge-err');
       if (st.errors && st.errors.length > 0) {
@@ -893,12 +954,12 @@
 
       led.setAttribute('fill', col);
       arc.setAttribute('stroke', col);
-      const eyeCol = (st.errors && st.errors.length > 0) ? '#f87171' : (st.active && st.active.phase === 'Shaders' ? '#fbbf24' : '#38bdf8');
+      const eyeCol = (st.errors && st.errors.length > 0) ? '#f87171' : (first && first.phase === 'Shaders' ? '#fbbf24' : '#38bdf8');
       eyeL.setAttribute('fill', eyeCol);
       eyeR.setAttribute('fill', eyeCol);
 
-      if (st.active) {
-        const pct = st.active.total > 0 ? Math.min(100, Math.round((st.active.step / st.active.total) * 100)) : 28;
+      if (first) {
+        const pct = first.total > 0 ? Math.min(100, Math.round((first.step / first.total) * 100)) : 28;
         arc.setAttribute('stroke-dashoffset', String(circ * (1 - pct / 100)));
         badge.style.display = 'inline-block';
         badge.style.background = col;
@@ -918,10 +979,19 @@
         }
       }
 
-      const body = document.getElementById('body');
-      if (activeTab === 'live') body.innerHTML = renderLive(st, col);
-      else if (activeTab === 'errors') body.innerHTML = renderErrors(st);
-      else body.innerHTML = renderHistory(st);
+      // Smart structural diffing: ONLY rebuild DOM when structure changes!
+      const key = computeStructKey(st);
+      if (key !== lastStructKey) {
+        lastStructKey = key;
+        const body = document.getElementById('body');
+        const prevScroll = body.scrollTop;
+        if (activeTab === 'live') body.innerHTML = renderLiveFull(st);
+        else if (activeTab === 'errors') body.innerHTML = renderErrorsFull(st);
+        else body.innerHTML = renderHistoryFull(st);
+        body.scrollTop = prevScroll;
+      } else if (activeTab === 'live') {
+        updateLiveValuesInPlace(st);
+      }
     }
 
     window.__UEMON_UPDATE__ = renderState;
@@ -940,7 +1010,6 @@
       }
     });
 
-    // Floating mini-icon: drag if moved > 4px, click to expand back to full panel
     const miniEl = document.getElementById('drag-pill');
     let miniDown = null;
     let miniDragged = false;

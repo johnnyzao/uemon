@@ -9,14 +9,15 @@ mod tray;
 
 use chrono::Local;
 use config::{
-    is_autostart_enabled, kill_build_process, load_config, open_log_file, save_config,
-    set_autostart, AppConfig,
+    clear_history, is_autostart_enabled, kill_all_unreal_builds, kill_build_process, load_config,
+    open_log_file, save_config, set_autostart, AppConfig,
 };
 use model::{
     ActiveBuild, BuildError, BuildOrigin, BuildPhase, HistoryEntry, MonitorSnapshot, QueuedItem,
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tao::dpi::LogicalSize;
@@ -40,12 +41,15 @@ struct IpcMessage {
     pid: u32,
     #[serde(default)]
     is_shaders: bool,
+    #[serde(default)]
+    log_path: Option<String>,
 }
 
 #[derive(Serialize)]
 struct UiPayload {
-    active: Option<UiActiveBuild>,
+    active_builds: Vec<UiActiveBuild>,
     queue: Vec<UiQueuedItem>,
+    editing: Vec<UiQueuedItem>,
     errors: Vec<BuildError>,
     history: Vec<UiHistoryEntry>,
     app_ram_mb: f32,
@@ -74,6 +78,7 @@ struct UiActiveBuild {
     worker_count: u32,
     worker_label: String,
     current_file: String,
+    log_path: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -102,8 +107,13 @@ fn main() {
     let mut cfg: AppConfig = load_config();
     let mut autostart = is_autostart_enabled();
     let shared = Arc::new(Mutex::new(MonitorSnapshot::default()));
+    let clear_history_flag = Arc::new(AtomicBool::new(false));
 
-    monitor::spawn_monitor(cfg.clone(), Arc::clone(&shared));
+    monitor::spawn_monitor(
+        cfg.clone(),
+        Arc::clone(&shared),
+        Arc::clone(&clear_history_flag),
+    );
 
     let (icon_rgba, icon_w, icon_h) = load_app_icon();
     let window_icon = WindowIcon::from_rgba(icon_rgba.clone(), icon_w, icon_h).ok();
@@ -113,7 +123,7 @@ fn main() {
 
     let window = WindowBuilder::new()
         .with_title("UEMon")
-        .with_inner_size(LogicalSize::new(420.0, 620.0))
+        .with_inner_size(LogicalSize::new(420.0, 640.0))
         .with_min_inner_size(LogicalSize::new(56.0, 56.0))
         .with_decorations(false)
         .with_always_on_top(cfg.always_on_top)
@@ -142,7 +152,7 @@ fn main() {
     let mut last_tooltip = String::new();
     let mut last_push = Instant::now() - Duration::from_secs(10);
 
-    let log_path = cfg
+    let fallback_log = cfg
         .ubt_log_paths
         .first()
         .cloned()
@@ -200,7 +210,7 @@ fn main() {
                             let size = if pill_mode {
                                 LogicalSize::new(62.0, 62.0)
                             } else {
-                                LogicalSize::new(420.0, 620.0)
+                                LogicalSize::new(420.0, 640.0)
                             };
                             window.set_inner_size(size);
                             last_push = Instant::now() - Duration::from_secs(10);
@@ -224,18 +234,45 @@ fn main() {
                             last_push = Instant::now() - Duration::from_secs(10);
                         }
                         "open_log" => {
-                            let target_log = shared
-                                .lock()
-                                .ok()
-                                .and_then(|g| g.active_log_path.clone())
+                            let target_log = msg
+                                .log_path
+                                .filter(|s| !s.is_empty())
                                 .map(PathBuf::from)
-                                .unwrap_or_else(|| log_path.clone());
+                                .or_else(|| {
+                                    shared
+                                        .lock()
+                                        .ok()
+                                        .and_then(|g| g.active_log_path.clone())
+                                        .map(PathBuf::from)
+                                })
+                                .unwrap_or_else(|| fallback_log.clone());
                             open_log_file(&target_log);
                         }
                         "kill_build" => {
                             if !demo_mode {
-                                kill_build_process(msg.pid, msg.is_shaders);
+                                let only_one_build = shared
+                                    .lock()
+                                    .map(|g| g.active_builds.len() <= 1)
+                                    .unwrap_or(true);
+                                kill_build_process(msg.pid, msg.is_shaders, only_one_build);
                             }
+                        }
+                        "kill_all" => {
+                            if !demo_mode {
+                                let pids: Vec<u32> = shared
+                                    .lock()
+                                    .map(|g| g.active_builds.iter().map(|b| b.pid).collect())
+                                    .unwrap_or_default();
+                                kill_all_unreal_builds(&pids);
+                            }
+                        }
+                        "clear_history" => {
+                            clear_history();
+                            clear_history_flag.store(true, Ordering::SeqCst);
+                            if let Ok(mut g) = shared.lock() {
+                                g.history.clear();
+                            }
+                            last_push = Instant::now() - Duration::from_secs(10);
                         }
                         "ready" => {
                             last_push = Instant::now() - Duration::from_secs(10);
@@ -245,7 +282,6 @@ fn main() {
                 }
             }
             Event::MainEventsCleared => {
-                // Poll System Tray actions
                 if let Some(ref t) = tray {
                     if let Some(action) = t.poll_action() {
                         match action {
@@ -254,6 +290,7 @@ fn main() {
                                 visible = !visible;
                                 window.set_visible(visible);
                                 if visible {
+                                    window.set_minimized(false);
                                     window.set_focus();
                                 }
                             }
@@ -263,11 +300,12 @@ fn main() {
                                     visible = true;
                                     window.set_visible(true);
                                 }
+                                window.set_minimized(false);
                                 pill_mode = !pill_mode;
                                 let size = if pill_mode {
-                                    LogicalSize::new(370.0, 52.0)
+                                    LogicalSize::new(62.0, 62.0)
                                 } else {
-                                    LogicalSize::new(420.0, 620.0)
+                                    LogicalSize::new(420.0, 640.0)
                                 };
                                 window.set_inner_size(size);
                                 last_push = Instant::now() - Duration::from_secs(10);
@@ -298,7 +336,6 @@ fn main() {
                     }
                 }
 
-                // Push state to WebView2 every ~500ms (or immediately after IPC action)
                 if last_push.elapsed() >= Duration::from_millis(500) {
                     last_push = Instant::now();
                     let (snap, real_active) = build_snapshot(&shared, demo_mode, started_at);
@@ -334,9 +371,10 @@ fn main() {
 
                     // Dynamic Tray Icon + Tooltip
                     if let Some(ref mut t) = tray {
+                        let first_active = snap.active_builds.first();
                         let status = if !snap.errors.is_empty() {
                             TrayStatus::Error
-                        } else if let Some(ref a) = snap.active {
+                        } else if let Some(a) = first_active {
                             match a.phase {
                                 BuildPhase::Shaders => TrayStatus::Shaders,
                                 BuildPhase::Error => TrayStatus::Error,
@@ -353,7 +391,7 @@ fn main() {
                         };
                         t.set_status(status);
 
-                        let tip = match &snap.active {
+                        let tip = match first_active {
                             Some(a) => format!(
                                 "UEMon — {} ({}%) · {}",
                                 a.origin.label(),
@@ -370,25 +408,41 @@ fn main() {
 
                     if visible {
                         let payload = UiPayload {
-                            active: snap.active.map(|a| UiActiveBuild {
-                                pid: a.pid,
-                                origin: a.origin,
-                                session_name: a.session_name,
-                                worktree: a.worktree,
-                                target: a.target,
-                                phase: a.phase,
-                                phase_label: a.phase.label(),
-                                stage_index: a.phase.stage_index(),
-                                stages: a.stages,
-                                step: a.step,
-                                total: a.total,
-                                elapsed_secs: a.elapsed_secs,
-                                worker_count: a.worker_count,
-                                worker_label: a.worker_label,
-                                current_file: a.current_file,
-                            }),
+                            active_builds: snap
+                                .active_builds
+                                .into_iter()
+                                .map(|a| UiActiveBuild {
+                                    pid: a.pid,
+                                    origin: a.origin,
+                                    session_name: a.session_name,
+                                    worktree: a.worktree,
+                                    target: a.target,
+                                    phase: a.phase,
+                                    phase_label: a.phase.label(),
+                                    stage_index: a.phase.stage_index(),
+                                    stages: a.stages,
+                                    step: a.step,
+                                    total: a.total,
+                                    elapsed_secs: a.elapsed_secs,
+                                    worker_count: a.worker_count,
+                                    worker_label: a.worker_label,
+                                    current_file: a.current_file,
+                                    log_path: a.log_path,
+                                })
+                                .collect(),
                             queue: snap
                                 .queue
+                                .into_iter()
+                                .map(|q| UiQueuedItem {
+                                    origin: q.origin,
+                                    session_name: q.session_name,
+                                    target: q.target,
+                                    worktree: q.worktree,
+                                    reason: q.reason,
+                                })
+                                .collect(),
+                            editing: snap
+                                .editing
                                 .into_iter()
                                 .map(|q| UiQueuedItem {
                                     origin: q.origin,
@@ -422,7 +476,10 @@ fn main() {
                         };
 
                         if let Ok(json) = serde_json::to_string(&payload) {
-                            let script = format!("window.__UEMON_UPDATE__ && window.__UEMON_UPDATE__({});", json);
+                            let script = format!(
+                                "window.__UEMON_UPDATE__ && window.__UEMON_UPDATE__({});",
+                                json
+                            );
                             let _ = webview.evaluate_script(&script);
                         }
                     }
@@ -439,7 +496,7 @@ fn build_snapshot(
     started_at: Instant,
 ) -> (MonitorSnapshot, bool) {
     let mut snap = shared.lock().map(|g| g.clone()).unwrap_or_default();
-    let real_active = snap.active.is_some();
+    let real_active = !snap.active_builds.is_empty();
 
     if demo_mode && !real_active {
         let secs = started_at.elapsed().as_secs();
@@ -450,7 +507,7 @@ fn build_snapshot(
             "Source/Shadyport/Vehicles/ShadyportCar.cpp",
             "Source/Shadyport/Player/ShadyportCharacter.cpp",
         ];
-        snap.active = Some(ActiveBuild {
+        snap.active_builds = vec![ActiveBuild {
             pid: 14208,
             origin: BuildOrigin::Codex,
             session_name: "Fix HUD Crosshair & Aim FOV".to_string(),
@@ -464,23 +521,22 @@ fn build_snapshot(
             worker_count: 12,
             worker_label: "12× cl.exe".to_string(),
             current_file: files[(secs as usize) % files.len()].to_string(),
-        });
-        snap.queue = vec![
-            QueuedItem {
-                origin: BuildOrigin::Antigravity,
-                session_name: "Rebuild Wheel Mesh LODs".to_string(),
-                target: "Shaders · 184 jobs".to_string(),
-                worktree: "Shadyport".to_string(),
-                reason: "Aguarda C++".to_string(),
-            },
-            QueuedItem {
-                origin: BuildOrigin::VisualStudio,
-                session_name: "Sessão Local (Live Coding)".to_string(),
-                target: "ShadyportEditor · HotReload".to_string(),
-                worktree: "Shadyport".to_string(),
-                reason: "Fila UBT".to_string(),
-            },
-        ];
+            log_path: None,
+        }];
+        snap.queue = vec![QueuedItem {
+            origin: BuildOrigin::Antigravity,
+            session_name: "Rebuild Wheel Mesh LODs".to_string(),
+            target: "Shadyport".to_string(),
+            worktree: "Shadyport".to_string(),
+            reason: "Pronto · há 2m".to_string(),
+        }];
+        snap.editing = vec![QueuedItem {
+            origin: BuildOrigin::Claude,
+            session_name: "Camera shoulder transition tweak".to_string(),
+            target: "Shadyport".to_string(),
+            worktree: "Shadyport".to_string(),
+            reason: "A editar · há 5m".to_string(),
+        }];
         snap.errors = vec![BuildError {
             code: "C2039".to_string(),
             file_line: "Source/Shadyport/UI/ShadyportHUD.cpp:142".to_string(),

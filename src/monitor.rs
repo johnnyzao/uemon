@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -28,26 +29,33 @@ struct ProcInfo {
     name_lower: String,
 }
 
-pub fn spawn_monitor(config: AppConfig, shared: Arc<Mutex<MonitorSnapshot>>) {
+pub fn spawn_monitor(
+    config: AppConfig,
+    shared: Arc<Mutex<MonitorSnapshot>>,
+    clear_history_flag: Arc<AtomicBool>,
+) {
     thread::spawn(move || {
-        let log_path = config
+        let default_log = config
             .ubt_log_paths
             .first()
             .cloned()
             .unwrap_or_else(|| PathBuf::from(r"UnrealBuildTool\Log.txt"));
-        let mut tailer = LogTailer::new(log_path);
+        let mut tailers: HashMap<u32, LogTailer> = HashMap::new();
+        let mut start_times: HashMap<u32, Instant> = HashMap::new();
 
         let mut history = load_history();
         let mut cmd_cache: HashMap<u32, String> = HashMap::new();
-        let mut tracked_pid: Option<u32> = None;
-        let mut build_started_at: Option<Instant> = None;
-        let mut last_active_snapshot: Option<ActiveBuild> = None;
+        let mut last_active_map: HashMap<u32, ActiveBuild> = HashMap::new();
 
         loop {
+            if clear_history_flag.swap(false, Ordering::SeqCst) {
+                history.clear();
+            }
+
             let procs = snapshot_processes();
             let app_ram_mb = current_process_ram_mb();
 
-            // Prune dead PIDs from command-line cache
+            // Prune dead PIDs from caches
             cmd_cache.retain(|pid, _| procs.contains_key(pid));
 
             let mut ubt_pids: Vec<(u32, String)> = Vec::new();
@@ -106,9 +114,7 @@ pub fn spawn_monitor(config: AppConfig, shared: Arc<Mutex<MonitorSnapshot>>) {
                 }
             }
 
-            // Bulletproof fallback: if cl.exe / link.exe / UHT are actively running
-            // (e.g. Live Coding or dotnet UBT whose cmdline hasn't resolved yet),
-            // promote their parent dotnet/LiveCoding process or cl.exe directly!
+            // Bulletproof fallback if cl.exe / link.exe / UHT are running
             if ubt_pids.is_empty() && (cpp_workers > 0 || link_workers > 0 || uht_running) {
                 if let Some(cpp_pid) = first_cpp_pid {
                     let owner_pid = find_build_parent(&procs, cpp_pid).unwrap_or(cpp_pid);
@@ -150,34 +156,55 @@ pub fn spawn_monitor(config: AppConfig, shared: Arc<Mutex<MonitorSnapshot>>) {
 
             let mut bulk_active_task: Option<String> = None;
             let mut queue_items: Vec<QueuedItem> = Vec::new();
+            let mut editing_items: Vec<QueuedItem> = Vec::new();
             for root in &roots {
                 if let Some(bulk) = read_bulk_queue(root) {
                     if bulk_active_task.is_none() {
                         bulk_active_task = bulk.active_task;
                     }
-                    queue_items.extend(bulk.queued);
+                    queue_items.extend(bulk.ready_queue);
+                    editing_items.extend(bulk.editing_sessions);
                 }
             }
 
-            let mut active: Option<ActiveBuild> = None;
+            let mut active_builds: Vec<ActiveBuild> = Vec::new();
+            let mut current_pids: HashSet<u32> = HashSet::new();
+            let mut all_errors = Vec::new();
 
-            if let Some((pid, _, cmd, origin)) = ubt_procs.first() {
-                if let Some(cmd_log) = extract_log_path(cmd).or_else(|| find_recent_build_log(&roots)) {
-                    tailer.set_path(cmd_log);
-                }
-                if tracked_pid != Some(*pid) {
-                    tracked_pid = Some(*pid);
-                    build_started_at = Some(Instant::now());
-                    tailer.reset_for_new_build();
-                }
+            // Build an ActiveBuild card for EVERY running UBT process (supports parallel builds!)
+            for (idx, (pid, _, cmd, origin)) in ubt_procs.iter().enumerate() {
+                current_pids.insert(*pid);
+                let started = *start_times.entry(*pid).or_insert_with(Instant::now);
+
+                let log_for_pid = extract_log_path(cmd)
+                    .or_else(|| {
+                        if idx == 0 {
+                            find_recent_build_log(&roots)
+                        } else {
+                            None
+                        }
+                    })
+                    .unwrap_or_else(|| default_log.clone());
+
+                let tailer = tailers.entry(*pid).or_insert_with(|| {
+                    let mut t = LogTailer::new(log_for_pid.clone());
+                    t.reset_for_new_build();
+                    t
+                });
+                tailer.set_path(log_for_pid.clone());
 
                 let target = extract_target(cmd);
                 let worktree = extract_worktree(cmd);
-                let session_name = bulk_active_task
-                    .clone()
-                    .unwrap_or_else(|| format!("Sessão {} · {}", origin.label(), worktree));
+                let session_name = if idx == 0 {
+                    bulk_active_task
+                        .clone()
+                        .unwrap_or_else(|| format!("Sessão {} · {}", origin.label(), worktree))
+                } else {
+                    format!("Build paralelo · {}", worktree)
+                };
 
                 tailer.poll(*origin, &session_name);
+                all_errors.extend(tailer.errors.clone());
 
                 let phase = if uht_running {
                     BuildPhase::Uht
@@ -199,17 +226,13 @@ pub fn spawn_monitor(config: AppConfig, shared: Arc<Mutex<MonitorSnapshot>>) {
                     (1, "UnrealBuildTool".to_string())
                 };
 
-                let elapsed_secs = build_started_at
-                    .map(|t| t.elapsed().as_secs())
-                    .unwrap_or(0);
-
                 let current_file = if !tailer.current_file.is_empty() {
                     tailer.current_file.clone()
                 } else {
                     phase.label().to_string()
                 };
 
-                active = Some(ActiveBuild {
+                active_builds.push(ActiveBuild {
                     pid: *pid,
                     origin: *origin,
                     session_name,
@@ -219,52 +242,24 @@ pub fn spawn_monitor(config: AppConfig, shared: Arc<Mutex<MonitorSnapshot>>) {
                     stages: ["UHT", "C++", "Link", "Fim"],
                     step: tailer.step,
                     total: tailer.total,
-                    elapsed_secs,
+                    elapsed_secs: started.elapsed().as_secs(),
                     worker_count,
                     worker_label,
                     current_file,
+                    log_path: Some(log_for_pid.to_string_lossy().to_string()),
                 });
+            }
 
-                for (q_pid, _, q_cmd, q_origin) in ubt_procs.iter().skip(1) {
-                    let wt = extract_worktree(q_cmd);
-                    queue_items.insert(
-                        0,
-                        QueuedItem {
-                            origin: *q_origin,
-                            session_name: format!("UBT PID {} ({})", q_pid, q_origin.label()),
-                            target: extract_target(q_cmd),
-                            worktree: wt,
-                            reason: "Aguarda mutex UBT".to_string(),
-                        },
-                    );
-                }
-
-                if shader_workers > 0 {
-                    queue_items.insert(
-                        0,
-                        QueuedItem {
-                            origin: shader_parent_origin,
-                            session_name: "Compilação de Shaders".to_string(),
-                            target: format!("{}× ShaderCompileWorker", shader_workers),
-                            worktree: "UnrealEditor".to_string(),
-                            reason: "Em paralelo".to_string(),
-                        },
-                    );
-                }
-            } else if let Some((pid, name, cmd, origin)) = uat_procs.first() {
-                if tracked_pid != Some(*pid) {
-                    tracked_pid = Some(*pid);
-                    build_started_at = Some(Instant::now());
-                }
-                let elapsed_secs = build_started_at
-                    .map(|t| t.elapsed().as_secs())
-                    .unwrap_or(0);
+            // UAT / Cook / Package builds
+            for (pid, name, cmd, origin) in &uat_procs {
+                current_pids.insert(*pid);
+                let started = *start_times.entry(*pid).or_insert_with(Instant::now);
                 let worktree = extract_worktree(cmd);
                 let session_name = bulk_active_task
                     .clone()
                     .unwrap_or_else(|| format!("{} · {}", origin.label(), worktree));
 
-                active = Some(ActiveBuild {
+                active_builds.push(ActiveBuild {
                     pid: *pid,
                     origin: *origin,
                     session_name,
@@ -274,21 +269,21 @@ pub fn spawn_monitor(config: AppConfig, shared: Arc<Mutex<MonitorSnapshot>>) {
                     stages: ["Prep", "Cook", "Pak", "Fim"],
                     step: 0,
                     total: 0,
-                    elapsed_secs,
+                    elapsed_secs: started.elapsed().as_secs(),
                     worker_count: (cpp_workers + shader_workers).max(1),
                     worker_label: name.clone(),
                     current_file: "A processar Cook / Package...".to_string(),
+                    log_path: extract_log_path(cmd).map(|p| p.to_string_lossy().to_string()),
                 });
-            } else if shader_workers > 0 {
-                if tracked_pid != Some(u32::MAX) {
-                    tracked_pid = Some(u32::MAX);
-                    build_started_at = Some(Instant::now());
-                }
-                let elapsed_secs = build_started_at
-                    .map(|t| t.elapsed().as_secs())
-                    .unwrap_or(0);
+            }
 
-                active = Some(ActiveBuild {
+            // Shader compilation (shown as its own active card if running)
+            if shader_workers > 0 {
+                let shader_pid = u32::MAX;
+                current_pids.insert(shader_pid);
+                let started = *start_times.entry(shader_pid).or_insert_with(Instant::now);
+
+                active_builds.push(ActiveBuild {
                     pid: 0,
                     origin: shader_parent_origin,
                     session_name: "Compilação de Shaders".to_string(),
@@ -298,56 +293,83 @@ pub fn spawn_monitor(config: AppConfig, shared: Arc<Mutex<MonitorSnapshot>>) {
                     stages: ["Queue", "Shaders", "Cache", "Fim"],
                     step: 0,
                     total: 0,
-                    elapsed_secs,
+                    elapsed_secs: started.elapsed().as_secs(),
                     worker_count: shader_workers,
                     worker_label: format!("{}× ShaderCompileWorker", shader_workers),
                     current_file: format!("{} workers a compilar shaders...", shader_workers),
+                    log_path: None,
                 });
-            } else if let Some(prev) = last_active_snapshot.take() {
-                tailer.poll(prev.origin, &prev.session_name);
-                let succeeded = tailer
-                    .finished_ok
-                    .unwrap_or_else(|| tailer.errors.is_empty());
-                let err_count = tailer.errors.len();
-                let summary = if succeeded {
-                    if prev.total > 0 {
-                        format!("{} ações OK", prev.total)
+            }
+
+            // Detect finished builds -> record in History & send Toast
+            let finished_pids: Vec<u32> = last_active_map
+                .keys()
+                .copied()
+                .filter(|pid| !current_pids.contains(pid))
+                .collect();
+
+            for finished_pid in finished_pids {
+                if let Some(prev) = last_active_map.remove(&finished_pid) {
+                    let (succeeded, err_count) = if let Some(mut t) = tailers.remove(&finished_pid) {
+                        t.poll(prev.origin, &prev.session_name);
+                        let ok = t.finished_ok.unwrap_or_else(|| t.errors.is_empty());
+                        (ok, t.errors.len())
                     } else {
-                        "Concluído".to_string()
+                        (true, 0)
+                    };
+                    start_times.remove(&finished_pid);
+
+                    // Ignore tiny 1-second blips unless they had errors
+                    if prev.elapsed_secs >= 2 || !succeeded {
+                        let summary = if succeeded {
+                            if prev.total > 0 {
+                                format!("{} ações OK", prev.total)
+                            } else {
+                                "Concluído".to_string()
+                            }
+                        } else if err_count > 0 {
+                            format!("{} erro(s)", err_count)
+                        } else {
+                            "Falhou / Parado".to_string()
+                        };
+
+                        let entry = HistoryEntry {
+                            timestamp: Local::now(),
+                            succeeded,
+                            origin: prev.origin,
+                            session_name: prev.session_name.clone(),
+                            target: prev.target.clone(),
+                            duration_secs: prev.elapsed_secs,
+                            summary: summary.clone(),
+                            error_count: err_count,
+                        };
+                        history.insert(0, entry);
+                        if history.len() > 40 {
+                            history.truncate(40);
+                        }
+                        save_history(&history);
+
+                        if config.show_toasts {
+                            send_toast(&prev, succeeded, &summary);
+                        }
                     }
-                } else if err_count > 0 {
-                    format!("{} erro(s)", err_count)
+                }
+            }
+
+            for b in &active_builds {
+                let key = if b.phase == BuildPhase::Shaders {
+                    u32::MAX
                 } else {
-                    "Falhou".to_string()
+                    b.pid
                 };
-
-                let entry = HistoryEntry {
-                    timestamp: Local::now(),
-                    succeeded,
-                    origin: prev.origin,
-                    session_name: prev.session_name.clone(),
-                    target: prev.target.clone(),
-                    duration_secs: prev.elapsed_secs,
-                    summary: summary.clone(),
-                    error_count: err_count,
-                };
-                history.insert(0, entry);
-                if history.len() > 40 {
-                    history.truncate(40);
-                }
-                save_history(&history);
-
-                if config.show_toasts {
-                    send_toast(&prev, succeeded, &summary);
-                }
-
-                tracked_pid = None;
-                build_started_at = None;
+                last_active_map.insert(key, b.clone());
             }
 
-            if active.is_some() {
-                last_active_snapshot = active.clone();
-            }
+            let active_log_path = active_builds
+                .first()
+                .and_then(|b| b.log_path.clone())
+                .or_else(|| find_recent_build_log(&roots).map(|p| p.to_string_lossy().to_string()))
+                .or_else(|| Some(default_log.to_string_lossy().to_string()));
 
             let watching_summary = if roots.is_empty() {
                 "A vigiar UBT · UAT · Shaders".to_string()
@@ -356,14 +378,14 @@ pub fn spawn_monitor(config: AppConfig, shared: Arc<Mutex<MonitorSnapshot>>) {
             };
 
             if let Ok(mut guard) = shared.lock() {
-                guard.active = active;
+                guard.active_builds = active_builds;
                 guard.queue = queue_items;
-                guard.errors = tailer.errors.clone();
+                guard.editing = editing_items;
+                guard.errors = all_errors;
                 guard.history = history.clone();
                 guard.app_ram_mb = app_ram_mb;
-                guard.app_cpu_pct = 0.0;
                 guard.watching_summary = watching_summary;
-                guard.active_log_path = Some(tailer.current_path().to_string_lossy().to_string());
+                guard.active_log_path = active_log_path;
             }
 
             thread::sleep(Duration::from_millis(config.poll_interval_ms.max(400)));
@@ -473,7 +495,7 @@ fn find_recent_build_log(roots: &[PathBuf]) -> Option<PathBuf> {
             if let Ok(meta) = entry.metadata() {
                 if let Ok(modified) = meta.modified() {
                     if let Ok(age) = modified.elapsed() {
-                        if age.as_secs() <= 180 {
+                        if age.as_secs() <= 300 {
                             if best.as_ref().map(|(t, _)| modified > *t).unwrap_or(true) {
                                 best = Some((modified, p));
                             }
@@ -589,8 +611,7 @@ fn extract_log_path(cmd: &str) -> Option<PathBuf> {
             .strip_prefix("-Log=")
             .or_else(|| clean.strip_prefix("-log="))
         {
-            let p = PathBuf::from(rest.trim_matches('"'));
-            return Some(p);
+            return Some(PathBuf::from(rest.trim_matches('"')));
         }
     }
     None
@@ -598,7 +619,6 @@ fn extract_log_path(cmd: &str) -> Option<PathBuf> {
 
 fn extract_worktree(cmd: &str) -> String {
     if let Some(root) = extract_project_root(cmd) {
-        // Distinguish Shadyport\output\copies\2 as "copies/2"
         let lossy = root.to_string_lossy();
         if let Some(idx) = lossy.to_ascii_lowercase().find(r"\copies\") {
             return lossy[idx + 1..].replace('\\', "/");

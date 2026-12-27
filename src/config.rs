@@ -150,15 +150,65 @@ pub fn open_log_file(path: &PathBuf) {
     }
 }
 
-pub fn kill_build_process(pid: u32, is_shaders_only: bool) {
+pub fn clear_history() {
+    let path = app_data_dir().join("history.json");
+    let _ = fs::write(path, "[]");
+}
+
+pub fn kill_build_process(pid: u32, is_shaders_only: bool, also_cleanup_workers: bool) {
     if is_shaders_only || pid == 0 {
         let _ = Command::new("taskkill")
             .args(["/IM", "ShaderCompileWorker.exe", "/F"])
             .creation_flags(CREATE_NO_WINDOW)
             .spawn();
-    } else {
+        return;
+    }
+
+    let _ = Command::new("taskkill")
+        .args(["/PID", &pid.to_string(), "/T", "/F"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn();
+
+    if also_cleanup_workers {
+        for img in [
+            "cl.exe",
+            "clang-cl.exe",
+            "link.exe",
+            "lld-link.exe",
+            "UnrealHeaderTool.exe",
+            "UbaAgent.exe",
+        ] {
+            let _ = Command::new("taskkill")
+                .args(["/IM", img, "/F"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn();
+        }
+    }
+}
+
+pub fn kill_all_unreal_builds(active_pids: &[u32]) {
+    for &pid in active_pids {
+        if pid != 0 {
+            let _ = Command::new("taskkill")
+                .args(["/PID", &pid.to_string(), "/T", "/F"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn();
+        }
+    }
+    for img in [
+        "UnrealBuildTool.exe",
+        "AutomationTool.exe",
+        "UnrealHeaderTool.exe",
+        "LiveCodingConsole.exe",
+        "ShaderCompileWorker.exe",
+        "UbaAgent.exe",
+        "cl.exe",
+        "clang-cl.exe",
+        "link.exe",
+        "lld-link.exe",
+    ] {
         let _ = Command::new("taskkill")
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .args(["/IM", img, "/F"])
             .creation_flags(CREATE_NO_WINDOW)
             .spawn();
     }

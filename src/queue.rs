@@ -6,7 +6,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 #[derive(Debug, Clone)]
 pub struct BulkQueueState {
     pub active_task: Option<String>,
-    pub queued: Vec<QueuedItem>,
+    pub ready_queue: Vec<QueuedItem>,
+    pub editing_sessions: Vec<QueuedItem>,
 }
 
 /// Reads a project's `Intermediate/BuildQueue/bulk.sqlite` in strictly read-only mode
@@ -56,12 +57,15 @@ pub fn read_bulk_queue(project_root: &Path) -> Option<BulkQueueState> {
         .unwrap_or_else(|| "Projeto".to_string());
 
     let mut active_task: Option<String> = None;
-    let mut queued = Vec::new();
+    let mut ready_queue = Vec::new();
+    let mut editing_sessions = Vec::new();
 
     for row in rows.flatten() {
         let (id, task, state, stamp) = row;
+        let age_secs = (now - stamp).max(0.0) as u64;
+
         // Ignore stale edit entries older than 1 hour (matches Bulk.py TTL)
-        if state == "edit" && now - stamp > 3600.0 {
+        if state == "edit" && age_secs > 3600 {
             continue;
         }
         let clean_task = if task.trim().is_empty() {
@@ -78,27 +82,51 @@ pub fn read_bulk_queue(project_root: &Path) -> Option<BulkQueueState> {
             }
         }
 
-        if matches!(state.as_str(), "ready" | "edit" | "fix") {
-            let reason = match state.as_str() {
-                "ready" => "Pronto · Fila Bulk",
-                "edit" => "A editar · Bulk",
-                "fix" => "A corrigir · Bulk",
-                _ => "Fila Bulk",
-            };
-            queued.push(QueuedItem {
-                origin,
-                session_name: clean_task,
-                target: format!("{} · Bulk ({})", worktree, state),
-                worktree: worktree.clone(),
-                reason: reason.to_string(),
-            });
+        let age_str = format_age(age_secs);
+
+        match state.as_str() {
+            "ready" | "fix" => {
+                let reason = if state == "fix" {
+                    format!("Corrigir · {}", age_str)
+                } else {
+                    format!("Pronto · {}", age_str)
+                };
+                ready_queue.push(QueuedItem {
+                    origin,
+                    session_name: clean_task,
+                    target: worktree.clone(),
+                    worktree: worktree.clone(),
+                    reason,
+                });
+            }
+            "edit" => {
+                editing_sessions.push(QueuedItem {
+                    origin,
+                    session_name: clean_task,
+                    target: worktree.clone(),
+                    worktree: worktree.clone(),
+                    reason: format!("A editar · {}", age_str),
+                });
+            }
+            _ => {}
         }
     }
 
     Some(BulkQueueState {
         active_task,
-        queued,
+        ready_queue,
+        editing_sessions,
     })
+}
+
+fn format_age(secs: u64) -> String {
+    if secs < 60 {
+        "agora".to_string()
+    } else if secs < 3600 {
+        format!("há {}m", secs / 60)
+    } else {
+        format!("há {}h", secs / 3600)
+    }
 }
 
 fn infer_origin_from_session_id(id: &str) -> BuildOrigin {
@@ -110,7 +138,6 @@ fn infer_origin_from_session_id(id: &str) -> BuildOrigin {
     } else if lower.starts_with("ps:") {
         BuildOrigin::Terminal
     } else if id.len() >= 20 && id.contains('-') {
-        // Codex thread IDs are UUID-shaped
         BuildOrigin::Codex
     } else {
         BuildOrigin::Unknown
