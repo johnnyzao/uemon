@@ -1,5 +1,5 @@
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
-use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent};
+use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayStatus {
@@ -148,8 +148,15 @@ impl TrayController {
                 return Some(TrayAction::Quit);
             }
         }
-        if let Ok(TrayIconEvent::Click { .. }) = TrayIconEvent::receiver().try_recv() {
-            return Some(TrayAction::ToggleWindow);
+        while let Ok(ev) = TrayIconEvent::receiver().try_recv() {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = ev
+            {
+                return Some(TrayAction::ToggleWindow);
+            }
         }
         None
     }

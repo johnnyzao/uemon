@@ -28,6 +28,9 @@ use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::window::{Icon as WindowIcon, WindowBuilder};
 use tray::{TrayAction, TrayController, TrayStatus};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    FindWindowW, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
+};
 use wry::WebViewBuilder;
 
 const UI_HTML: &str = include_str!("../assets/ui.html");
@@ -113,7 +116,25 @@ struct UiHistoryEntry {
     time_label: String,
 }
 
+fn ensure_single_instance() -> bool {
+    let title: Vec<u16> = "UEMon\0".encode_utf16().collect();
+    unsafe {
+        let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
+        if !hwnd.is_null() {
+            ShowWindow(hwnd, SW_SHOW);
+            ShowWindow(hwnd, SW_RESTORE);
+            SetForegroundWindow(hwnd);
+            return false;
+        }
+    }
+    true
+}
+
 fn main() {
+    if !ensure_single_instance() {
+        return;
+    }
+
     let mut demo_mode = std::env::args().any(|a| a == "--demo");
     let start_minimized = std::env::args().any(|a| a == "--minimized");
     let mut cfg: AppConfig = load_config();
@@ -337,11 +358,15 @@ fn main() {
                         match action {
                             TrayAction::ToggleWindow => {
                                 auto_hide_at = None;
-                                visible = !visible;
-                                window.set_visible(visible);
-                                if visible {
+                                if !visible || window.is_minimized() {
+                                    visible = true;
+                                    window.set_visible(true);
                                     window.set_minimized(false);
                                     window.set_focus();
+                                    last_push = Instant::now() - Duration::from_secs(10);
+                                } else {
+                                    visible = false;
+                                    window.set_visible(false);
                                 }
                             }
                             TrayAction::TogglePill => {
@@ -388,6 +413,7 @@ fn main() {
 
                 if last_push.elapsed() >= Duration::from_millis(500) {
                     last_push = Instant::now();
+                    visible = window.is_visible();
                     let (snap, real_active) = build_snapshot(&shared, demo_mode, started_at);
 
                     // Auto-Pill lifecycle

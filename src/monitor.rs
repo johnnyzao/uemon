@@ -746,10 +746,7 @@ fn extract_file_from_file_line(file_line: &str) -> Option<PathBuf> {
 
 fn send_fail_fast_toast(worktree: &str, code: &str, file_line: &str) {
     let title = format!("Fail-Fast · {} parado ({})", worktree, code);
-    let _ = winrt_notification::Toast::new(winrt_notification::Toast::POWERSHELL_APP_ID)
-        .title(&title)
-        .text1(file_line)
-        .show();
+    spawn_windows_toast(&title, file_line);
 }
 
 fn send_toast(build: &ActiveBuild, succeeded: bool, summary: &str) {
@@ -764,8 +761,24 @@ fn send_toast(build: &ActiveBuild, succeeded: bool, summary: &str) {
         format_duration(build.elapsed_secs),
         summary
     );
-    let _ = winrt_notification::Toast::new(winrt_notification::Toast::POWERSHELL_APP_ID)
-        .title(&title)
-        .text1(&body)
-        .show();
+    spawn_windows_toast(&title, &body);
+}
+
+fn spawn_windows_toast(title: &str, body: &str) {
+    let safe_title = title.replace('\'', "''").replace('<', "").replace('>', "");
+    let safe_body = body.replace('\'', "''").replace('<', "").replace('>', "");
+    let script = format!(
+        "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null; \
+         $xml = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02); \
+         $nodes = $xml.GetElementsByTagName('text'); \
+         $nodes.Item(0).AppendChild($xml.CreateTextNode('{safe_title}')) | Out-Null; \
+         $nodes.Item(1).AppendChild($xml.CreateTextNode('{safe_body}')) | Out-Null; \
+         $toast = [Windows.UI.Notifications.ToastNotification]::new($xml); \
+         [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('UEMon').Show($toast)"
+    );
+    let ps_path = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe";
+    let _ = Command::new(ps_path)
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn();
 }

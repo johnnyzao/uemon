@@ -13,6 +13,7 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_ProcessStatus",
     "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 tray-icon = "0.19"
 serde = { version = "1", features = ["derive"] }
@@ -22,7 +23,6 @@ regex = "1"
 chrono = { version = "0.4", features = ["serde"] }
 rusqlite = { version = "0.33", features = ["bundled"] }
 image = { version = "0.25", default-features = false, features = ["png", "ico"] }
-winrt-notification = "0.5"
 directories = "6"
 
 [build-dependencies]
